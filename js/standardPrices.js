@@ -105,6 +105,7 @@ const DEFAULT_STANDARD_PRICES = {
 };
 
 const StandardPrices = {
+    memory: {},
     getStorageKey(year, month) {
         return `std_prices_${year}_${month}`;
     },
@@ -114,25 +115,20 @@ const StandardPrices = {
      */
     mergeWithDefaults(data) {
         if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-            return JSON.parse(JSON.stringify(DEFAULT_STANDARD_PRICES));
+            return CategoryPolicy.projectMaster(JSON.parse(JSON.stringify(DEFAULT_STANDARD_PRICES)));
         }
 
-        const merged = JSON.parse(JSON.stringify(data));
-        const defaults = DEFAULT_STANDARD_PRICES.categories;
+        const merged = CategoryPolicy.projectMaster(JSON.parse(JSON.stringify(data)));
+        const defaults = CategoryPolicy.projectMaster(DEFAULT_STANDARD_PRICES).categories;
 
         defaults.forEach(defCat => {
-            let catObj = merged.categories.find(c => c.name === defCat.name);
+            let catObj = merged.categories.find(c => c.id === defCat.id);
             if (!catObj) {
                 catObj = JSON.parse(JSON.stringify(defCat));
                 merged.categories.push(catObj);
             } else {
                 if (!Array.isArray(catObj.items)) catObj.items = [];
-                defCat.items.forEach(defItem => {
-                    const itemExists = catObj.items.some(it => (it.name || '').trim() === defItem.name.trim());
-                    if (!itemExists) {
-                        catObj.items.push(JSON.parse(JSON.stringify(defItem)));
-                    }
-                });
+                // Existing monthly catalogs are authoritative; defaults seed absent groups only.
             }
         });
 
@@ -145,7 +141,8 @@ const StandardPrices = {
      */
     getForMonth(year, month) {
         const key = this.getStorageKey(year, month);
-        const saved = localStorage.getItem(key);
+        let saved = this.memory[key] ? JSON.stringify(this.memory[key]) : null;
+        if (!saved) try { saved = localStorage.getItem(key); } catch (_) {}
         let data = null;
 
         if (saved) {
@@ -175,45 +172,31 @@ const StandardPrices = {
         data = this.mergeWithDefaults(data);
         data.year = year;
         data.month = month;
-        localStorage.setItem(key, JSON.stringify(data));
+        this.memory[key] = JSON.parse(JSON.stringify(data));
+        try { localStorage.setItem(key, JSON.stringify(data)); } catch (_) {}
         return data;
     },
 
-    saveForMonth(year, month, data) {
-        const key = this.getStorageKey(year, month);
-        data = this.mergeWithDefaults(data);
-        data.year = year;
-        data.month = month;
-        localStorage.setItem(key, JSON.stringify(data));
-
-        // Auto propagate updated prices to existing records for this month
-        this.propagatePriceChanges(year, month, data);
-
-        // Sync with Google Sheets in background
-        if (typeof API !== 'undefined' && API.saveStandardPrices) {
-            API.saveStandardPrices(year, month, data).catch(err => {
-                console.warn("Syncing standard prices to Google Sheets failed:", err);
-            });
-        }
+    async saveForMonth(year, month, data) {
+        const normalized = this.mergeWithDefaults(data);
+        normalized.year = year; normalized.month = month;
+        const res = await API.saveStandardPrices(year, month, CategoryPolicy.legacyMaster(normalized));
+        if (!res?.success) throw new Error(res?.message || 'บันทึกราคากลางไม่สำเร็จ');
+        this.memory[this.getStorageKey(year, month)] = JSON.parse(JSON.stringify(normalized));
+        try { localStorage.setItem(this.getStorageKey(year, month), JSON.stringify(normalized)); } catch (_) {}
+        return normalized;
     },
 
     async fetchRemoteForMonth(year, month) {
-        if (typeof API === 'undefined' || !API.getStandardPrices) return null;
-        try {
-            const res = await API.getStandardPrices(year, month);
-            if (res && res.success && res.data && Array.isArray(res.data.categories)) {
-                let data = this.mergeWithDefaults(res.data);
-                const key = this.getStorageKey(year, month);
-                data.year = year;
-                data.month = month;
-                localStorage.setItem(key, JSON.stringify(data));
-                this.propagatePriceChanges(year, month, data);
-                return data;
-            }
-        } catch (err) {
-            console.warn("Failed to fetch remote standard prices:", err);
-        }
-        return null;
+        const res = await API.getStandardPrices(year, month);
+        if (!res?.success) throw new Error('ยังอ่านราคากลางส่วนกลางไม่ได้ กรุณาปิดแล้วเปิดใหม่ก่อนแก้ไข');
+        if (res.data === null) return this.getForMonth(year, month);
+        if (!Array.isArray(res.data?.categories)) throw new Error('ข้อมูลราคากลางอ่านไม่ได้ กรุณาให้ผู้ดูแลตรวจสอบ');
+        const data = this.mergeWithDefaults(res.data);
+        data.year = year; data.month = month;
+        this.memory[this.getStorageKey(year, month)] = JSON.parse(JSON.stringify(data));
+        try { localStorage.setItem(this.getStorageKey(year, month), JSON.stringify(data)); } catch (_) {}
+        return data;
     },
 
     /**
@@ -244,6 +227,7 @@ const StandardPrices = {
                             results.push({
                                 ...item,
                                 category: cat.name,
+                        category_id: cat.id,
                                 icon: cat.icon || "📦",
                                 _score: score
                             });
@@ -285,7 +269,8 @@ const StandardPrices = {
                         if ((item.name || '').trim().toLowerCase() === cleanName) {
                             return {
                                 unit: item.unit || "กิโลกรัม",
-                                category: cat.name || "อื่นๆ",
+                                category: cat.name || "รอตรวจสอบหมวด",
+                                category_id: cat.id,
                                 icon: cat.icon || "📦"
                             };
                         }
@@ -294,75 +279,11 @@ const StandardPrices = {
             }
         }
 
-        // Fallback intelligent unit & category inference
-        if (cleanName.includes("แก๊ส")) return { unit: "ถัง", category: "แก๊สหุงต้ม", icon: "🔥" };
-        if (cleanName.includes("กะเพรา") || cleanName.includes("ข่า") || cleanName.includes("ตระไคร้") || cleanName.includes("คืนฉ่าย") || cleanName.includes("ต้นหอม") || cleanName.includes("โหระพา")) return { unit: "มัด", category: "ผักสดและผลไม้", icon: "🥬" };
-        if (cleanName.includes("ผัก") || cleanName.includes("ผลไม้") || cleanName.includes("แตง") || cleanName.includes("มะ") || cleanName.includes("แครอท") || cleanName.includes("กระเทียม") || cleanName.includes("กะหล่ำ") || cleanName.includes("หอม")) return { unit: "กิโลกรัม", category: "ผักสดและผลไม้", icon: "🥬" };
-        if (cleanName.includes("ซอส") || cleanName.includes("ซีอิ๊ว") || cleanName.includes("น้ำปลา") || cleanName.includes("น้ำมัน") || cleanName.includes("น้ำส้มสายชู") || cleanName.includes("พริกไทย")) return { unit: "ขวด", category: "อาหารแห้ง/เครื่องปรุง", icon: "🧂" };
-        if (cleanName.includes("กะทิ") || cleanName.includes("ซุปไก่")) return { unit: "กล่อง", category: "อาหารแห้ง/เครื่องปรุง", icon: "🧂" };
-        if (cleanName.includes("รสดี") || cleanName.includes("พริกแกง") || cleanName.includes("เกลือ") || cleanName.includes("น้ำตาล")) return { unit: "กิโลกรัม", category: "อาหารแห้ง/เครื่องปรุง", icon: "🧂" };
-        if (cleanName.includes("ผง") || cleanName.includes("ซอง") || cleanName.includes("พริกลาบ") || cleanName.includes("สีผสม")) return { unit: "ซอง", category: "อาหารแห้ง/เครื่องปรุง", icon: "🧂" };
-        if (cleanName.includes("ข้าวสาร")) return { unit: "กิโลกรัม", category: "อาหารแห้ง/เครื่องปรุง", icon: "🌾" };
-        
-        return { unit: "กิโลกรัม", category: "อาหารสด", icon: "🥩" };
+        return { unit: '', category: 'รอตรวจสอบหมวด', icon: '📋' };
     },
 
-    /**
-     * Propagates standard price changes to monthData records in active memory/cache for the target month
-     */
-    propagatePriceChanges(year, month, stdData) {
-        if (typeof monthData === 'undefined' || !monthData) return;
+    // Repricing historical meals is deliberately not part of standard-price saving.
 
-        // Build price map: { "หมูบด": 170, ... }
-        const priceMap = {};
-        if (stdData && Array.isArray(stdData.categories)) {
-            stdData.categories.forEach(cat => {
-                if (Array.isArray(cat.items)) {
-                    cat.items.forEach(it => {
-                        if (it.name && it.price !== undefined) {
-                            priceMap[it.name.trim()] = Number(it.price) || 0;
-                        }
-                    });
-                }
-            });
-        }
-
-        let updatedAny = false;
-        // Loop over dates in monthData for target year & month
-        Object.keys(monthData).forEach(dateStr => {
-            const [dYear, dMonth] = dateStr.split('-').map(Number);
-            if (dYear === Number(year) && dMonth === Number(month)) {
-                const dayEntries = monthData[dateStr];
-                if (dayEntries) {
-                    Object.keys(dayEntries).forEach(mealKey => {
-                        const mealRec = dayEntries[mealKey];
-                        if (mealRec && Array.isArray(mealRec.items)) {
-                            let mealCost = 0;
-                            mealRec.items.forEach(row => {
-                                const itemName = (row.item || "").trim();
-                                if (priceMap.hasOwnProperty(itemName)) {
-                                    row.price = priceMap[itemName];
-                                }
-                                const q = Number(row.qty) || 0;
-                                const p = Number(row.price) || 0;
-                                row.total = q * p;
-                                mealCost += row.total;
-                            });
-                            mealRec.total_cost = mealCost;
-                            updatedAny = true;
-                        }
-                    });
-                }
-            }
-        });
-
-        if (updatedAny) {
-            if (typeof _saveToLocalCache === 'function') _saveToLocalCache();
-            if (typeof renderCalendarGrid === 'function') renderCalendarGrid();
-            if (typeof renderMobileAgendaView === 'function') renderMobileAgendaView();
-            if (typeof calculateAndRenderStats === 'function') calculateAndRenderStats();
-        }
-    }
 };
 
 /**
@@ -374,30 +295,59 @@ const StandardPricesModal = {
     activeCategory: "ทั้งหมด",
     searchFilter: "",
 
-    open() {
+    busy(value) {
+        this.saving = value;
+        document.querySelectorAll('#standardPricesModal input, #standardPricesModal select, #standardPricesModal button, #addStandardItemModal input, #addStandardItemModal select, #addStandardItemModal button').forEach(el => {
+            if (el.getAttribute('onclick')?.includes('.close()') || el.getAttribute('onclick')?.includes('.closeAddItemModal()')) return;
+            el.disabled = value;
+        });
+    },
+
+    async open() {
+        if (this.saving) { UI.showToast('กำลังอ่านหรือบันทึกราคากลาง กรุณารอสักครู่', 'info'); return; }
         if (typeof currentYear !== 'undefined') this.currentYear = currentYear;
         if (typeof currentMonth !== 'undefined') this.currentMonth = currentMonth;
-        this.render();
-        UI.openModal('standardPricesModal');
-
-        // Fetch remote data in background to sync changes from other devices
-        StandardPrices.fetchRemoteForMonth(this.currentYear, this.currentMonth).then(remoteData => {
-            if (remoteData) this.render();
-        });
+        this.render(); UI.openModal('standardPricesModal');
+        await this.loadMonth();
     },
 
-    close() {
-        UI.closeModal('standardPricesModal');
+    close() { UI.closeModal('standardPricesModal'); },
+
+    async loadMonth() {
+        this.busy(true);
+        let ready = false;
+        try {
+            await StandardPrices.fetchRemoteForMonth(this.currentYear, this.currentMonth);
+            ready = true;
+            this.render();
+        } catch (err) { UI.showToast(err.message, 'error'); }
+        finally {
+            this.busy(false);
+            if (!ready) {
+                document.querySelectorAll('#standardPricesModal input, #standardPricesModal select, #standardPricesModal button').forEach(el => { el.disabled = true; });
+                // The close action remains usable when loading fails.
+                document.querySelectorAll('#standardPricesModal button[onclick="StandardPricesModal.close()"] ').forEach(el => { el.disabled = false; });
+            }
+            this.ready = ready;
+        }
     },
 
-    changeMonth(year, month) {
-        this.currentYear = Number(year);
-        this.currentMonth = Number(month);
-        this.render();
+    async changeMonth(year, month) {
+        if (this.saving) return;
+        this.currentYear = Number(year); this.currentMonth = Number(month);
+        this.render(); await this.loadMonth();
+    },
 
-        StandardPrices.fetchRemoteForMonth(this.currentYear, this.currentMonth).then(remoteData => {
-            if (remoteData) this.render();
-        });
+    async persist(data, message) {
+        if (this.saving || !this.ready) { UI.showToast('กรุณารอให้ราคากลางพร้อมก่อนบันทึก', 'warning'); return false; }
+        this.busy(true);
+        try {
+            await StandardPrices.saveForMonth(this.currentYear, this.currentMonth, data);
+            this.render();
+            UI.showToast(message, 'success');
+            return true;
+        } catch (err) { UI.showToast(err.message, 'error'); this.render(); return false; }
+        finally { this.busy(false); }
     },
 
     setCategoryFilter(catName) {
@@ -544,33 +494,35 @@ const StandardPricesModal = {
         }
     },
 
-    updateItem(catIdx, itemIdx, field, val) {
+    async updateItem(catIdx, itemIdx, field, val) {
+        if (this.saving || !this.ready) return;
         const stdData = StandardPrices.getForMonth(this.currentYear, this.currentMonth);
         if (stdData.categories[catIdx] && stdData.categories[catIdx].items[itemIdx]) {
             if (field === 'price') {
-                stdData.categories[catIdx].items[itemIdx][field] = parseFloat(val) || 0;
+                if (val === '' || !Number.isFinite(Number(val)) || Number(val) < 0) { UI.showToast('กรุณาใส่ราคาตั้งแต่ 0 ขึ้นไป', 'warning'); this.render(); return; }
+                stdData.categories[catIdx].items[itemIdx][field] = Number(val);
             } else {
+                if (!val.trim()) { UI.showToast('ชื่อและหน่วยต้องไม่ว่าง', 'warning'); this.render(); return; }
                 stdData.categories[catIdx].items[itemIdx][field] = val.trim();
             }
-            StandardPrices.saveForMonth(this.currentYear, this.currentMonth, stdData);
-            UI.showToast("อัปเดตราคากลางเรียบร้อยแล้ว", "success");
+            await this.persist(stdData, 'บันทึกราคากลางแล้ว ใช้กับมื้อใหม่ ไม่เปลี่ยนมื้อที่บันทึกไว้');
         }
     },
 
-    removeItem(catIdx, itemIdx) {
+    async removeItem(catIdx, itemIdx) {
+        if (this.saving || !this.ready) return;
         const stdData = StandardPrices.getForMonth(this.currentYear, this.currentMonth);
         if (stdData.categories[catIdx] && stdData.categories[catIdx].items[itemIdx]) {
             const itemName = stdData.categories[catIdx].items[itemIdx].name;
             if (confirm(`คุณต้องการลบ "${itemName}" ออกจากราคากลางใช่หรือไม่?`)) {
                 stdData.categories[catIdx].items.splice(itemIdx, 1);
-                StandardPrices.saveForMonth(this.currentYear, this.currentMonth, stdData);
-                this.render();
-                UI.showToast(`ลบ "${itemName}" เรียบร้อยแล้ว`, "info");
+                await this.persist(stdData, `ลบ "${itemName}" เรียบร้อยแล้ว`);
             }
         }
     },
 
     openAddItemModal() {
+        if (this.saving || !this.ready) return;
         const stdData = StandardPrices.getForMonth(this.currentYear, this.currentMonth);
         const catSelect = document.getElementById('addItemCategorySelect');
         if (catSelect) {
@@ -601,8 +553,9 @@ const StandardPricesModal = {
         UI.closeModal('addStandardItemModal');
     },
 
-    saveNewItemFromModal(e) {
+    async saveNewItemFromModal(e) {
         if (e) e.preventDefault();
+        if (this.saving || !this.ready) return;
         const catSelect = document.getElementById('addItemCategorySelect');
         const nameInput = document.getElementById('addItemNameInput');
         const unitInput = document.getElementById('addItemUnitInput');
@@ -613,10 +566,10 @@ const StandardPricesModal = {
         const catIdx = parseInt(catSelect.value);
         const name = nameInput.value.trim();
         const unit = unitInput ? unitInput.value.trim() : 'กิโลกรัม';
-        const price = priceInput ? (parseFloat(priceInput.value) || 0) : 0;
+        const price = priceInput && priceInput.value.trim() ? Number(priceInput.value) : NaN;
 
-        if (!name) {
-            UI.showToast("กรุณาระบุชื่อวัตถุดิบ", "warning");
+        if (!name || !unit || !Number.isFinite(price) || price < 0) {
+            UI.showToast('กรุณาใส่ชื่อ หน่วย และราคาตั้งแต่ 0 ขึ้นไป', 'warning');
             return;
         }
 
@@ -632,9 +585,6 @@ const StandardPricesModal = {
             price: price
         });
 
-        StandardPrices.saveForMonth(this.currentYear, this.currentMonth, stdData);
-        this.render();
-        this.closeAddItemModal();
-        UI.showToast(`เพิ่ม "${name}" เข้าสู่ราคากลางเรียบร้อยแล้ว`, "success");
+        if (await this.persist(stdData, `เพิ่ม "${name}" เข้าสู่ราคากลางเรียบร้อยแล้ว`)) this.closeAddItemModal();
     }
 };

@@ -67,10 +67,13 @@ const UI = {
             dismiss();
         };
 
-        toast.querySelector('.btn-confirm').onclick = () => {
+        toast.querySelector('.btn-confirm').onclick = async () => {
             clearTimeout(timerId);
-            dismiss();
-            try { onConfirm(); } catch (e) { console.error(e); }
+            toast.querySelector('.btn-confirm').disabled = true;
+            toast.querySelector('.btn-cancel').disabled = true;
+            try { await onConfirm(); }
+            catch (_) { this.showToast('ทำรายการไม่สำเร็จ กรุณาลองใหม่', 'error'); }
+            finally { dismiss(); }
         };
 
         container.appendChild(toast);
@@ -89,7 +92,8 @@ const UI = {
         const modal = document.getElementById(modalId);
         if (modal) {
             modal.classList.add('hidden');
-            document.body.classList.remove('overflow-hidden');
+            const anotherModal = [...document.querySelectorAll('.modal-backdrop')].some(el => !el.classList.contains('hidden'));
+            if (!anotherModal) document.body.classList.remove('overflow-hidden');
         }
     },
 

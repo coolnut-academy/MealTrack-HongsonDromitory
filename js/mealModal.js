@@ -30,6 +30,7 @@ const MealModal = {
     switchMealTab(mealType) {
         this.selectedMealType = mealType;
         this.selectedFavoriteMenuId = null;
+        this.invalidStoredItems = false;
 
         // Highlight Tab Buttons
         document.querySelectorAll('.meal-tab').forEach(btn => {
@@ -62,6 +63,15 @@ const MealModal = {
             status: "DRAFT"
         };
 
+        let pendingRecord = null;
+        try {
+            pendingRecord = JSON.parse(localStorage.getItem(this.pendingKey(this.selectedDateStr, mealType)) || 'null');
+            if (pendingRecord && Array.isArray(pendingRecord.items)) {
+                this.activeRecord = pendingRecord;
+                UI.showToast('พบร่างในเครื่องที่ยังไม่ยืนยันการบันทึกส่วนกลาง กรุณาตรวจสอบก่อนกดบันทึก', 'warning');
+            }
+        } catch (_) {}
+
         // Check if current menu matches a favorite menu
         if (this.activeRecord.menu_name && typeof FavoriteMenus !== 'undefined') {
             const match = FavoriteMenus.getAll().find(m => (m.name || "").trim().toLowerCase() === (this.activeRecord.menu_name || "").trim().toLowerCase());
@@ -79,7 +89,12 @@ const MealModal = {
         });
 
         if (Array.isArray(this.activeRecord.items)) {
-            this.activeRecord.items.forEach(row => {
+            if (this.activeRecord.items.some(row => !row || typeof row !== 'object' || typeof row.item !== 'string')) {
+                this.invalidStoredItems = true;
+                this.activeRecord.items = this.activeRecord.items.filter(row => row && typeof row === 'object' && typeof row.item === 'string');
+                UI.showToast('วัตถุดิบเดิมบางแถวอ่านไม่ได้ ระบบไม่ให้บันทึกทับ กรุณาให้ผู้ดูแลตรวจข้อมูล', 'error');
+            }
+            if (!dayEntries[recKey] && !pendingRecord) this.activeRecord.items.forEach(row => {
                 const itemName = (row.item || "").trim();
                 if (priceMap.hasOwnProperty(itemName)) {
                     row.price = priceMap[itemName];
@@ -89,13 +104,21 @@ const MealModal = {
                 row.total = q * p;
             });
         } else {
-            this.activeRecord.items = [];
+            const parsed = ReportData.parseItems(this.activeRecord.items);
+            if (parsed) this.activeRecord.items = parsed;
+            else {
+                this.invalidStoredItems = true;
+                this.activeRecord.items = [];
+                UI.showToast('วัตถุดิบเดิมอ่านไม่ได้ ระบบยังไม่ให้บันทึกทับ กรุณาให้ผู้ดูแลตรวจข้อมูล', 'error');
+            }
         }
 
         const menuInput = document.getElementById('menuNameInput');
         if (menuInput) menuInput.value = this.activeRecord.menu_name || "";
 
         this.renderIngredientsRows();
+        const saveButton = document.getElementById('mealSaveButton');
+        if (saveButton) saveButton.disabled = this.invalidStoredItems || !!this.saving;
     },
 
     renderIngredientsRows() {
@@ -125,6 +148,10 @@ const MealModal = {
                         class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-center focus:ring-2 focus:ring-emerald-700 focus:outline-none transition">
                 </td>
                 <td class="py-2 px-2">
+                    <input type="text" aria-label="หน่วยนับวัตถุดิบ" placeholder="เช่น กิโลกรัม" value="${escapeHtml(row.unit || StandardPrices.getItemMeta(row.item, ...this.selectedDateStr.split('-').map(Number)).unit || '')}"
+                        onchange="MealModal.updateItemRow(${idx}, 'unit', this.value)" class="w-24 px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-center">
+                </td>
+                <td class="py-2 px-2">
                     <input type="number" id="item-price-input-${idx}" step="any" min="0" value="${row.price !== undefined ? row.price : 0}" 
                         onchange="MealModal.updateItemRow(${idx}, 'price', this.value)" 
                         class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs text-center font-bold text-emerald-850 focus:ring-2 focus:ring-emerald-700 focus:outline-none transition">
@@ -147,6 +174,9 @@ const MealModal = {
     handleItemInput(idx, inputEl) {
         const val = inputEl.value;
         if (!this.activeRecord.items[idx]) return;
+        if (this.activeRecord.items[idx].item !== val) {
+            ['unit', 'category_id', 'expense_kind', 'ingredient_id', 'metadata_version'].forEach(key => delete this.activeRecord.items[idx][key]);
+        }
         this.activeRecord.items[idx].item = val;
 
         const [year, month] = this.selectedDateStr.split('-').map(Number);
@@ -165,7 +195,8 @@ const MealModal = {
         results.forEach(res => {
             html += `
                 <div class="autocomplete-item px-3 py-2 hover:bg-emerald-50 cursor-pointer flex items-center justify-between border-b border-slate-100 last:border-0"
-                    onmousedown="MealModal.selectAutocompleteItem(${idx}, '${escapeHtml(res.name)}', ${res.price})">
+                    data-result="${escapeHtml(encodeURIComponent(JSON.stringify(res)).replace(/'/g, '%27'))}"
+                    onmousedown="MealModal.selectAutocompleteResult(${idx}, this.dataset.result)">
                     <div class="flex items-center gap-1.5 truncate">
                         <span class="text-xs">${res.icon || '📦'}</span>
                         <span class="font-bold text-slate-800 text-xs">${escapeHtml(res.name)}</span>
@@ -182,12 +213,20 @@ const MealModal = {
         dropdown.classList.remove('hidden');
     },
 
+    selectAutocompleteResult(idx, encoded) {
+        const item = JSON.parse(decodeURIComponent(encoded));
+        if (!this.activeRecord.items[idx]) return;
+        const group = CategoryPolicy.classify(item.name, item.category, item.category_id);
+        Object.assign(this.activeRecord.items[idx], { unit: item.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 });
+        this.selectAutocompleteItem(idx, item.name, item.price);
+    },
+
     selectAutocompleteItem(idx, itemName, itemPrice) {
         if (!this.activeRecord.items[idx]) return;
         this.activeRecord.items[idx].item = itemName;
         this.activeRecord.items[idx].price = itemPrice;
 
-        const qty = this.activeRecord.items[idx].qty || 1;
+        const qty = Number(this.activeRecord.items[idx].qty) || 0;
         this.activeRecord.items[idx].total = qty * itemPrice;
 
         this.renderIngredientsRows();
@@ -205,7 +244,7 @@ const MealModal = {
         if (!this.activeRecord.items) this.activeRecord.items = [];
         
         if (field === 'qty' || field === 'price') {
-            this.activeRecord.items[index][field] = parseFloat(value) || 0;
+            this.activeRecord.items[index][field] = value.trim() === '' ? '' : Number(value);
         } else {
             this.activeRecord.items[index][field] = value;
         }
@@ -270,7 +309,7 @@ const MealModal = {
             const cost = (Number(m.total_cost) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 });
             html += `
                 <div class="autocomplete-item px-3 py-2.5 hover:bg-emerald-50 cursor-pointer flex items-center justify-between border-b border-slate-100 last:border-0"
-                    onmousedown="MealModal.selectFavoriteMenu('${m.id}')">
+                    onmousedown="MealModal.selectFavoriteMenu(decodeURIComponent('${encodeURIComponent(String(m.id)).replace(/'/g, '%27')}'))">
                     <div class="flex flex-col truncate pr-2 text-left">
                         <div class="flex items-center gap-1.5 truncate">
                             <span class="text-xs">⭐</span>
@@ -334,112 +373,114 @@ const MealModal = {
         if (dropdown) dropdown.classList.add('hidden');
     },
 
+    pendingKey(date = this.selectedDateStr, meal = this.selectedMealType) {
+        return `meal_pending_${date}_${meal}`;
+    },
+
     async saveRecord() {
-        if (!this.activeRecord) return;
-
+        if (!this.activeRecord || this.saving || this.invalidStoredItems) return;
+        const date = this.selectedDateStr, selectedMeal = this.selectedMealType;
+        const originalDraft = this.activeRecord;
         const menuInput = document.getElementById('menuNameInput');
-        this.activeRecord.menu_name = menuInput ? menuInput.value.trim() : "";
-        this.activeRecord.status = "COMPLETE";
-        this.activeRecord._localSaveTime = Date.now();
-
-        // Save to Local Cache immediately for fast UI feedback
-        if (!monthData[this.selectedDateStr]) monthData[this.selectedDateStr] = {};
-        monthData[this.selectedDateStr][this.selectedMealType] = JSON.parse(JSON.stringify(this.activeRecord));
-        _saveToLocalCache();
-
-        renderCalendarGrid();
-        renderMobileAgendaView();
-        this.close();
-
-        UI.showToast(`บันทึกข้อมูล ${this.selectedMealType} เรียบร้อยแล้ว`, 'success');
-
-        // Sync with Google Sheets
-        try {
-            const res = await API.saveMealRecord(this.activeRecord);
-            if (res && res.success) {
-                console.log("Google Sheets Sync successful");
-            }
-        } catch (err) {
-            UI.showToast("บันทึกในเครื่องเรียบร้อยแล้ว (ไม่สามารถส่งไป Google Sheets ได้)", "warning");
+        const record = JSON.parse(JSON.stringify(originalDraft));
+        record.menu_name = menuInput ? menuInput.value.trim().normalize('NFC') : '';
+        if (!record.menu_name) { UI.showToast('กรุณาใส่ชื่ออาหารก่อนบันทึก', 'warning'); return; }
+        record.items = (record.items || []).filter(it => it && typeof it.item === 'string' && it.item.trim());
+        if (!record.items.length || record.items.some(it => !Number.isFinite(Number(it.qty)) || !Number.isFinite(Number(it.price)) || it.qty === '' || it.price === '' || Number(it.qty) < 0 || Number(it.price) < 0)) {
+            UI.showToast('กรุณาใส่วัตถุดิบ จำนวน และราคาที่ถูกต้อง (ไม่ติดลบ)', 'warning'); return;
         }
-
-        // Handle Popular Menus (Recipe Book) Auto-save or Update Prompt
-        if (typeof FavoriteMenus !== 'undefined' && this.activeRecord.menu_name) {
-            const menuName = this.activeRecord.menu_name.trim();
-            const validItems = (this.activeRecord.items || []).filter(it => (it.item || "").trim() !== "");
-            const currentCost = this.activeRecord.total_cost;
-
-            if (validItems.length > 0) {
-                const existingList = FavoriteMenus.getAll();
-                const existingMenu = existingList.find(m => (m.name || "").trim().toLowerCase() === menuName.toLowerCase());
-
-                if (existingMenu) {
-                    const existingItemsStr = JSON.stringify((existingMenu.items || []).map(i => ({ item: i.item.trim(), qty: Number(i.qty) || 0 })));
-                    const currentItemsStr = JSON.stringify(validItems.map(i => ({ item: i.item.trim(), qty: Number(i.qty) || 0 })));
-
-                    if (existingItemsStr !== currentItemsStr) {
-                        UI.showConfirmToast(
-                            `ต้องการอัพเดตสูตรเมนู "${menuName}" ใน "เมนูยอดฮิต" ด้วยส่วนประกอบใหม่หรือไม่?`,
-                            'อัพเดตสูตร',
-                            () => {
-                                FavoriteMenus.save({
-                                    id: existingMenu.id,
-                                    name: menuName,
-                                    items: validItems,
-                                    total_cost: currentCost
-                                });
-                                UI.showToast(`อัพเดตสูตรเมนูยอดฮิต "${menuName}" เรียบร้อยแล้ว`, 'success');
-                            }
-                        );
-                    } else {
-                        FavoriteMenus.save({
-                            id: existingMenu.id,
-                            name: menuName,
-                            items: validItems,
-                            total_cost: currentCost
-                        });
-                    }
-                } else {
-                    UI.showConfirmToast(
-                        `ต้องการเพิ่มเมนู "${menuName}" เข้าสู่ "เมนูยอดฮิต" สำหรับใช้บันทึกครั้งต่อไปหรือไม่?`,
-                        'เพิ่มเมนูยอดฮิต',
-                        () => {
-                            FavoriteMenus.save({
-                                name: menuName,
-                                items: validItems,
-                                total_cost: currentCost
-                            });
-                            UI.showToast(`เพิ่มเมนู "${menuName}" เข้าสู่เมนูยอดฮิตเรียบร้อยแล้ว`, 'success');
-                        }
-                    );
+        record.items.forEach(it => {
+            it.qty = Number(it.qty); it.price = Number(it.price);
+            if (it.total === null || it.total === undefined || it.total === '' || !Number.isFinite(Number(it.total))) it.total = it.qty * it.price;
+            else it.total = Number(it.total);
+            if (!it.unit && typeof StandardPrices !== 'undefined') {
+                const [year, month] = date.split('-').map(Number);
+                const match = StandardPrices.searchItems(it.item, year, month).find(item => CategoryPolicy.normalize(item.name) === CategoryPolicy.normalize(it.item));
+                if (match) {
+                    const group = CategoryPolicy.classify(match.name, match.category, match.category_id);
+                    Object.assign(it, { unit: match.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 });
                 }
             }
+        });
+        record.total_cost = record.items.reduce((sum, it) => sum + it.total, 0);
+        if (!Number.isFinite(record.total_cost)) { UI.showToast('ยอดเงินมากเกินกว่าที่ระบบรองรับ', 'error'); return; }
+        record.date = date;
+        record.meal_type = originalDraft.meal_type || selectedMeal;
+        record.status = 'COMPLETE';
+        delete record._pending;
+        delete record._localSaveTime;
+        const pendingKey = this.pendingKey(date, selectedMeal);
+        try { localStorage.setItem(pendingKey, JSON.stringify({ ...record, _pending: true })); } catch (_) { /* Keep the form open if cloud save fails. */ }
+        this.saving = true;
+        const button = document.getElementById('mealSaveButton');
+        if (button) button.disabled = true;
+        UI.showToast('กำลังบันทึกมื้ออาหาร...', 'info');
+        try {
+            const res = await API.saveMealRecord(record);
+            if (!res?.success) throw new Error(res?.message || 'ส่งข้อมูลไม่สำเร็จ');
+            if (!monthData[date]) monthData[date] = {};
+            monthData[date][record.meal_type] = JSON.parse(JSON.stringify(record));
+            if (typeof saveMealMonthCache === 'function') {
+                const [year, month] = date.split('-').map(Number);
+                saveMealMonthCache(year, month);
+            } else _saveToLocalCache();
+            try { localStorage.removeItem(pendingKey); } catch (_) { /* The confirmed cloud record is retained. */ }
+            renderCalendarGrid();
+            renderMobileAgendaView();
+            if (this.activeRecord === originalDraft && this.selectedDateStr === date && this.selectedMealType === selectedMeal) this.close();
+            UI.showToast(`บันทึกข้อมูล ${selectedMeal} เรียบร้อยแล้ว`, 'success');
+            if (typeof Stats !== 'undefined') Stats.refresh();
+            if (typeof FavoriteMenus !== 'undefined') {
+                const existing = FavoriteMenus.getAll().find(m => FavoriteMenus.normalizeName(m.name) === FavoriteMenus.normalizeName(record.menu_name));
+                const payload = { id: existing?.id, name: record.menu_name, items: record.items, total_cost: record.total_cost };
+                const saveRecipe = async () => {
+                    const result = await FavoriteMenus.save(payload);
+                    const successMessage = result.created === false ? `พบสูตรเดิมชื่อ "${record.menu_name}" ในคลังแล้ว ไม่ได้เขียนทับสูตรเดิม` : `เก็บสูตร "${record.menu_name}" ในเมนูยอดฮิตแล้ว`;
+                    UI.showToast(result.success ? successMessage : `มื้ออาหารบันทึกแล้ว แต่สูตรยังไม่สำเร็จ: ${result.message}`, result.success ? 'success' : 'warning');
+                };
+                const recipeShape = items => JSON.stringify((items || []).map(it => ({ item: String(it.item || '').trim(), qty: Number(it.qty) || 0, unit: typeof ReportData !== 'undefined' ? ReportData.unit(it.unit) : it.unit })));
+                if (existing && recipeShape(existing.items) !== recipeShape(record.items)) {
+                    UI.showConfirmToast(`ต้องการอัพเดตสูตร "${record.menu_name}" ด้วยวัตถุดิบชุดนี้หรือไม่?`, 'อัพเดตสูตร', saveRecipe);
+                } else {
+                    if (!existing) payload.only_if_absent = true;
+                    await saveRecipe();
+                }
+            }
+            return { success: true };
+        } catch (err) {
+            UI.showToast(`ยังบันทึกไปส่วนกลางไม่สำเร็จ เก็บร่างไว้ในเครื่องแล้ว: ${err.message}`, 'warning');
+            return { success: false };
+        } finally {
+            this.saving = false;
+            if (button) button.disabled = false;
         }
     },
 
     async deleteRecord() {
-        if (!monthData[this.selectedDateStr] || !monthData[this.selectedDateStr][this.selectedMealType]) {
-            this.close();
-            return;
+        if (this.saving) return;
+        const date = this.selectedDateStr, selectedMeal = this.selectedMealType;
+        const day = monthData[date] || {};
+        const key = selectedMeal === 'มื้อเที่ยง' && !day[selectedMeal] && day['มื้อกลางวัน'] ? 'มื้อกลางวัน' : selectedMeal;
+        const record = day[key];
+        if (!record) {
+            try { localStorage.removeItem(this.pendingKey(date, selectedMeal)); } catch (_) {}
+            this.close(); return;
         }
-
-        if (!confirm(`คุณต้องการลบข้อมูล ${this.selectedMealType} ของวันที่ ${this.selectedDateStr} ใช่หรือไม่?`)) {
-            return;
-        }
-
-        delete monthData[this.selectedDateStr][this.selectedMealType];
-        _saveToLocalCache();
-
-        renderCalendarGrid();
-        renderMobileAgendaView();
-        this.close();
-
-        UI.showToast(`ลบข้อมูล ${this.selectedMealType} เรียบร้อยแล้ว`, 'info');
-
+        if (!confirm(`ต้องการลบ ${selectedMeal} วันที่ ${date} หรือไม่?`)) return;
+        this.saving = true;
         try {
-            await API.deleteMealRecord(this.selectedDateStr, this.selectedMealType);
-        } catch (err) {
-            console.warn("Deleted locally, Google Sheets delete failed:", err);
-        }
+            const res = await API.deleteMealRecord(date, record.meal_type || key);
+            if (!res?.success) throw new Error(res?.message || 'ลบไม่สำเร็จ');
+            delete day[key];
+            try { localStorage.removeItem(this.pendingKey(date, selectedMeal)); } catch (_) {}
+            if (typeof saveMealMonthCache === 'function') {
+                const [year, month] = date.split('-').map(Number); saveMealMonthCache(year, month);
+            } else _saveToLocalCache();
+            renderCalendarGrid(); renderMobileAgendaView();
+            if (this.selectedDateStr === date && this.selectedMealType === selectedMeal) this.close();
+            UI.showToast('ลบมื้ออาหารแล้ว สูตรในเมนูยอดฮิตยังเก็บไว้ใช้ครั้งต่อไป', 'info');
+            if (typeof Stats !== 'undefined') Stats.refresh();
+        } catch (err) { UI.showToast(`ยังลบไม่สำเร็จ: ${err.message}`, 'error'); }
+        finally { this.saving = false; }
     }
 };

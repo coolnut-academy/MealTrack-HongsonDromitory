@@ -1,191 +1,118 @@
-<div align="center">
+﻿# 🍱 MealTrack — ระบบบันทึกอาหารหอพักนักเรียน
 
-  <img src="Hs_logo_mid.png" alt="ตราโรงเรียนห้องสอนศึกษา" width="120" height="120">
+![ตราโรงเรียนห้องสอนศึกษา](Hs_logo_mid.png)
 
-  # 🍱 ระบบจัดเก็บข้อมูลเมนูอาหารหอพักนักเรียน
-  ### Meal Track System - Hongson Dormitory
-  **โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์สมเด็จพระเจ้าภคินีเธอ เจ้าฟ้าเพชรรัตนราชสุดา สิริโสภาพัณณวดี**
+โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์สมเด็จพระเจ้าภคินีเธอ
+เจ้าฟ้าเพชรรัตนราชสุดา สิริโสภาพัณณวดี
 
-  [![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/HTML)
-  [![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-  [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-  [![Google Apps Script](https://img.shields.io/badge/Google%20Apps%20Script-4285F4?style=for-the-badge&logo=google-sheets&logoColor=white)](https://developers.google.com/apps-script)
-  [![Status](https://img.shields.io/badge/Status-Active-emerald?style=for-the-badge)]()
+รุ่นปรับปรุงนี้พัฒนาและทดสอบในเครื่องแล้ว ยังไม่ได้ deploy หรือแก้ข้อมูลจริง
+ดูวิธีใช้ภาษาง่าย ๆ ใน [คู่มือ Admin](USER_GUIDE.md)
 
-</div>
+## สิ่งที่ปรับปรุง
 
----
+- ตั้งงบต่อวันผ่านปุ่ม **ตั้งงบประมาณ** พร้อมวันที่เริ่มใช้และรหัสผ่านยืนยัน
+  งบก่อนวันที่เลือกยังใช้อัตราเดิม และตั้งเป็น 0 บาทได้
+- บันทึกมื้อสำเร็จแล้ว เมนูใหม่จะเข้าคลังสูตรโดยไม่ต้องกดข้อความที่หายเร็ว
+  สูตรเดิมที่เปลี่ยนวัตถุดิบยังให้ยืนยันก่อนแทนที่
+- มี **ตรวจหาเมนูจากมื้อเก่า** ให้ดูรายการก่อนเลือกเก็บสูตรทีละเมนู
+  ไม่แก้มื้ออาหารเก่า ไม่เดาสูตรที่ข้อมูลไม่ครบหรือมีหลายแบบ
+- วัตถุดิบหลักมี 3 หมวด แยกค่าแก๊สต่างหาก แต่ยังรวมค่าใช้จ่ายครบ
+  ข้าวสารและไข่ไก่อยู่หมวดข้าวสาร เครื่องปรุง และอาหารแห้งตามค่าแนะนำ
+- เพิ่มหน่วยนับในแบบกรอกอาหารและสูตร เพื่อเก็บหน่วยไว้กับรายการใหม่
+- รายงานเพิ่มราคาต่อหน่วย รองรับราคาเฉลี่ยถ่วงน้ำหนักและแยกต่างหน่วย
+  ไม่เอาราคากลางใหม่ไปแทนต้นทุนของมื้อเก่าเมื่อเปิดดู
+- โหลดรายงานครบทุกเดือนในช่วงที่เลือก แยกข้อมูลร่างออกจากยอดยืนยัน
+  หากข้อมูลไม่ครบหรือยอดไม่แน่ชัด จะแจ้งให้ตรวจสอบก่อนดาวน์โหลด
+- เปลี่ยน CSV เป็น Excel `.xlsx` จริง มีตัวเลขที่คำนวณต่อได้ รูปแบบสีเขียว
+  หัวตารางซ้ำเมื่อพิมพ์หลายหน้า และตั้งกระดาษ A4
+- คง PDF รายวันและ PDF สรุป แก้ CSS พิมพ์ หน้าว่าง และตัวหนังสือจาง
 
-## 📖 เกี่ยวกับโปรเจกต์ (About Project)
+## Technology stack
 
-**ระบบจัดเก็บข้อมูลเมนูอาหารหอพักนักเรียน** พัฒนาขึ้นเพื่อช่วยบริหารจัดการ บันทึก รายการเมนูอาหาร วัตถุดิบ คำนวณปริมาณวัตถุดิบและเครื่องปรุงสะสมรายเดือน และคำนวณงบประมาณค่าใช้จ่ายประจำวันของนักเรียนหอพักนอนและนักเรียนรับประทานอาหารกลางวัน โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์ฯ โดยเชื่อมต่อฐานข้อมูล Google Sheets ผ่าน Google Apps Script (GAS) ทำให้สามารถบันทึกข้อมูลได้อย่างรวดเร็ว แม่นยำ และเรียกดูรายงานสถิติตลอดจนสรุปปริมาณวัตถุดิบประกอบอาหารย้อนหลังได้สะดวกทุกที่ทุกเวลา
+Frontend เป็น HTML และ classic JavaScript, Tailwind Play CDN,
+Sarabun และ Font Awesome ส่วน backend เป็น Google Apps Script + Google Sheets
+ใช้ LocalStorage เป็น cache/ร่าง ไม่ถือว่าบันทึกส่วนกลางสำเร็จเพียงเพราะเก็บในเครื่อง
 
----
+Excel ใช้ browser bundle ExcelJS 4.4.0 ที่เก็บใน `vendor/` และโหลดเมื่อกดดาวน์โหลด
+ไม่ส่งข้อมูลอาหารไปบริการสร้างไฟล์ภายนอก
 
-## ✨ ฟีเจอร์หลัก (Key Features)
+## โครงสร้างส่วนสำคัญ
 
-### 🏷️ 1. ระบบจัดการราคากลางวัตถุดิบรายเดือน (Monthly Standard Pricing & Cloud Sync)
-- **จัดการราคากลางแยกตามเดือน+ปี พ.ศ.**: ฝังราคากลางวัตถุดิบเริ่มต้น 72 รายการจากไฟล์ Excel (`ราคากลาง-ผัก-ผลไม้-เครื่องปรุง-2569.xlsx`) แยกตาม 4 หมวดหมู่ (แก๊สหุงต้ม, อาหารสด, ผักสดและผลไม้, อาหารแห้ง/เครื่องปรุง)
-- **Auto Clone & Recovery**: เมื่อสร้างเดือนใหม่ ระบบจะคัดลอกราคากลางจากเดือนก่อนหน้าให้อัตโนมัติ พร้อมระบบ `mergeWithDefaults()` ป้องกันข้อมูลสูญหาย
-- **Autocomplete & Search Relevance**: พิมพ์ค้นหาวัตถุดิบ (เช่น "ไก่", "หมู", "มะ") ระบบจะแนะนำรายการพร้อมราคากลางต่อหน่วย และจัดอันดับตามความตรงของคำค้นหา
-- **Auto Price Propagation**: ปรับเปลี่ยนราคากลางเดือนใด รายการอาหารที่เคยบันทึกไว้ในเดือนนั้นจะอัปเดตราคาต่อหน่วยและคำนวณยอดเงินรวมใหม่ให้อัตโนมัติ
-- **Item Metadata Helper**: ดึงข้อมูลหน่วยนับมาตรฐาน (กก., ขวด, ถัง, ซอง ฯลฯ) หมวดหมู่ และไอคอนมาใช้อ้างอิงในระบบให้อัตโนมัติ
-- **Multi-Device Cloud Sync**: ซิงค์ข้อมูลราคากลางรายเดือนกับ Google Sheets แบบเรียลไทม์ รองรับการทำงานจากหลายอุปกรณ์พร้อมกัน
-
-### ⭐ 2. สมุดสูตรอาหารและระบบค้นหาเมนูยอดฮิตอัตโนมัติ (Popular Menus & Recipe Book)
-- **ระบบเรียนรู้สูตรอาหารอัตโนมัติ (Auto-Learning Recipe Book)**: จดจำชื่อเมนู ส่วนประกอบ วัตถุดิบ และปริมาณ (qty) จากการใช้งานจริงของผู้ใช้ บันทึกซิงค์ตรงกับ Google Sheets (Sheet: `FavoriteMenus`) เพื่อให้รองรับผู้ใช้งานหลายคนพร้อมกัน
-- **Menu Autocomplete & Formula Prefill**: เมื่อผู้ใช้พิมพ์ตัวอักษรในช่อง "ชื่อเมนูอาหาร" ในหน้าบันทึกมื้ออาหาร ระบบจะแสดง Dropdown แนะนำเมนูยอดฮิตที่เคยบันทึกไว้ เมื่อเลือกเมนู ระบบจะดึงส่วนประกอบและปริมาณทั้งหมดลงตารางวัตถุดิบให้อัตโนมัติ พร้อมคำนวณราคาตามราคากลางประจำเดือน
-- **Smart Confirmation & Recipe Updates**: ถามยืนยันก่อนบันทึกสูตรใหม่หรืออัพเดตสูตรเดิมเสมอ หากมีการแก้ไขส่วนประกอบหรือปริมาณในมื้ออาหาร
-- **Popular Menus Management Modal**: ปุ่ม "⭐ เมนูยอดฮิต" บน Header Navbar เปิดหน้าต่างจัดการสมุดสูตรอาหาร สามารถดูรายการเมนูทั้งหมด เรียงลำดับตามความนิยม (Use Count), ดูรายละเอียดส่วนประกอบแบบขยาย (Expandable Card), แก้ไขสูตร ลบเมนู หรือเพิ่มสูตรใหม่ด้วยตนเอง
-
-### 🔒 3. ระบบยืนยันตัวตนและความปลอดภัย (Passcode Protection)
-- **ระบบรักษาความปลอดภัยแบบ Passcode**: ป้องกันบุคคลภายนอกเข้าถึงหรือแก้ไขข้อมูล
-- **Toggle Password Visibility**: ปุ่มเปิด/ปิดการแสดงรหัสผ่านขณะพิมพ์
-- **Offline Auth Fallback**: ระบบรองรับการตรวจสอบรหัสผ่านสำรองในกรณีฉุกเฉินหรือสัญญาณเครือข่ายขัดข้อง
-
-### 📅 4. ปฏิทินแสดงผลมื้ออาหาร (Interactive Meal Calendar & Direct Badges)
-- **แสดงชื่อเมนูทุกมื้อลงบนปฏิทินทันที**: แสดงป้ายชื่อเมนูแยกตามมื้อบนช่องวันที่ (🌅 **เช้า**, ☀️ **เที่ยง**, 🌙 **เย็น**) สามารถดูเมนูได้ทันทีโดยไม่ต้องคลิกเข้าไปดู
-- **Grid & Agenda List View**: มุมมองปฏิทินแบบตาราง และมุมมองแบบรายการ (Mobile Optimized)
-- **Detail Hover Popup**: เมื่อเลื่อนเมาส์ชี้บนช่องวันที่ ระบบจะแสดง Popup การ์ดสีเข้ม สรุปเมนูอาหารและยอดเงินรวมของทั้ง 3 มื้อ
-- **Month Navigation**: ระบบสลับเดือนและปุ่มลัดย้อนกลับมา "เดือนปัจจุบัน" ได้รวดเร็ว
-
-### 🍲 4. ระบบบันทึกเมนูและคำนวณวัตถุดิบ (Meal & Ingredient Management)
-- **กำหนดมื้อเริ่มต้นเป็นมื้อเช้า**: เมื่อกดเปิดฟอร์มบันทึกอาหาร ระบบจะเริ่มต้นที่แท็บ **🌅 มื้อเช้า** ให้อัตโนมัติ
-- **ย่อชื่อมื้ออาหาร**: ใช้คำว่า **มื้อเช้า**, **มื้อเที่ยง** และ **มื้อเย็น** เพื่อความกระชับและอ่านง่าย
-- **คำนวณราคาทันที (Real-time Calculation)**: คำนวณยอดเงินรวมวัตถุดิบและยอดรวมประจำมื้ออัตโนมัติ
-- **CRUD Operations**: เพิ่ม, แก้ไข และลบรายการอาหารได้อย่างรวดเร็ว
-
-### 📊 5. สรุปสถิติและรายงานวัตถุดิบและเครื่องปรุงรายเดือน (Analytics & Ingredient Summary)
-- **Tab Switcher สลับมุมมองรายงาน**:
-  - 📊 **สรุปงบประมาณค่าใช้จ่าย**: สรุปยอดเงินรวมค่าใช้จ่ายจริงเทียบงบประมาณจัดสรร และสัดส่วนแยกตามมื้ออาหาร (เช้า, เที่ยง, เย็น)
-  - 📦 **สรุปปริมาณวัตถุดิบ & เครื่องปรุง**: สรุปปริมาณและมูลค่าวัตถุดิบที่ใช้จริงสะสมรายรายการ
-- **การ์ดสรุปวัตถุดิบหลัก (Key Highlight Cards)**:
-  - 🌾 **รวมข้าวสารทั้งหมด (กก.)**: สรุปยอดกิโลกรัมข้าวสารที่ใช้จริง พร้อมคำนวณจำนวนกระสอบโดยสังเขป
-  - 🐖 **กลุ่มเนื้อหมูรวม (กก.)**: รวบรวมผลรวมวัตถุดิบกลุ่มหมูทั้งหมด (หมูบด, หมูสับ, หมูสด, กระดูกหมู) มารวมกิโลกรัมและมูลค่ารวมในการ์ดเดียว
-  - 🐓 **กลุ่มเนื้อไก่รวม (กก.)**: รวบรวมผลรวมวัตถุดิบกลุ่มไก่ทั้งหมด (ไก่บด, ไก่สับ, ไก่ชิ้น) มารวมกิโลกรัมและมูลค่ารวมในการ์ดเดียว
-  - 🧂 **รวมเครื่องปรุงและอาหารแห้ง**: สรุปยอดรวมจำนวนชนิดเครื่องปรุงที่ใช้ และมูลค่ารวมเครื่องปรุงทั้งหมด
-- **ตารางสรุปรายละเอียดวัตถุดิบสะสม (Detailed Consumption Table)**:
-  - แสดงตารางรวมรายการวัตถุดิบทุกชนิด พร้อมระบุชื่อรายการ, หมวดหมู่, ปริมาณรวม, หน่วยนับมาตรฐาน, มูลค่ารวม (บาท), และ % สัดส่วนงบวัตถุดิบ
-  - **การจัดกลุ่มโปร่งใส**: แสดงแยกบรรทัดตามชื่อวัตถุดิบจริง (เช่น "หมูบด", "หมูสับ", "เนื้อหมูสด")
-- **ระบบกรองข้อมูลและค้นหา (Filter & Search Bar)**:
-  - กรองตามหมวดหมู่: `[ทั้งหมด]`, `[🌾 ข้าวสาร & เนื้อสัตว์]`, `[🧂 เครื่องปรุง & อาหารแห้ง]`, `[🥬 ผัก & ผลไม้]`, `[🔥 แก๊สหุงต้ม]`
-  - ค้นหาชื่อวัตถุดิบแบบ Real-time
-- **ปุ่มทางลัดบน Header Navbar**: ปุ่ม "สรุปวัตถุดิบ" สำหรับเปิดดูรายงานวัตถุดิบได้ทันทีใน 1 คลิก
-
-### 📥 6. การส่งออกข้อมูลและการพิมพ์รายงาน (Data Export & Report Printing)
-- **Export to CSV (Excel Ready)**: ดาวน์โหลดสรุปข้อมูลมื้ออาหาร และ **ตารางสรุปปริมาณวัตถุดิบสะสมรายรายการ** เป็นไฟล์ CSV เข้ารหัส **UTF-8 with BOM (`\uFEFF`)** รองรับการเปิดด้วย Microsoft Excel ภาษาไทย 100% ภาษาไม่เป็นตัวต่างดาว
-- **Print PDF (A4 Print Ready)**: จัดวางเลย์เอาต์ Print CSS (`@media print`) สำหรับพิมพ์รายงาน A4 พร้อมตราโรงเรียน หัวข้อรายงาน และช่องสรุปผลสำหรับยื่นฝ่ายจัดซื้อและผู้บริหาร
-
----
-
-## 💰 สูตรคำนวณงบประมาณประจำวัน (Daily Budget Rate)
-
-งบประมาณอาหารกลางวันและนักเรียนพักนอน คำนวณจากอัตราค่าอาหารนักเรียน 2 กลุ่ม ดังนี้:
-
-$$ \text{งบประมาณรวมต่อวัน} = (86 \text{ คน} \times 40 \text{ บาท}) + (39 \text{ คน} \times 60 \text{ บาท}) = 3,440 + 2,340 = 5,780 \text{ บาท/วัน} $$
-
-*หมายเหตุ: สามารถปรับเปลี่ยนอัตราค่าอาหารได้ที่ [js/config.js](file:///d:/MealTrack-HongsonDromitory/js/config.js)*
-
----
-
-## 🛠️ เทคโนโลยีที่ใช้ (Tech Stack)
-
-| ส่วนประกอบ (Component) | เทคโนโลยี (Technology) | รายละเอียด (Description) |
-| :--- | :--- | :--- |
-| **Frontend** | HTML5 / JavaScript (ES6+) | สถาปัตยกรรมแบบ Modular JavaScript (`StandardPrices`, `MealModal`, `Calendar`, `Stats`, `API`, `UI`, `App`) |
-| **Styling Framework** | Tailwind CSS | ตกแต่งหน้าจอด้วย utility-first CSS Framework |
-| **Custom Styling** | CSS3 Glassmorphism & Print CSS | [styles.css](file:///d:/MealTrack-HongsonDromitory/css/styles.css) เอฟเฟกต์กระจกใส Autocomplete, Toast, Highlight Cards และ @media print สำหรับรายงาน A4 |
-| **Icons & Fonts** | FontAwesome 6 & Sarabun Font | แสดงผลไอคอนทันสมัย และฟอนต์ภาษาไทยอ่านง่ายจาก Google Fonts |
-| **Backend & DB** | Google Apps Script (GAS) | พัฒนาเป็น Web App API รับ-ส่งข้อมูลแบบ JSON กับ Google Sheets |
-
----
-
-## 📁 โครงสร้างโปรเจกต์ (Project Directory)
-
-```struct
-MealTrack-HongsonDromitory/
-├── 📄 index.html            # หน้าหลักของระบบ (Navbar Shortcuts, Tabbed Stats Modal & Tables)
-├── 🖼️ Hs_logo_mid.png       # โลโก้ประจำโรงเรียนห้องสอนศึกษาฯ
-├── 📄 README.md             # เอกสารอธิบายโปรเจกต์และเทคโนโลยีที่ใช้
-├── 📄 USER_GUIDE.md          # คู่มือการใช้งานระบบสำหรับผู้ใช้และเจ้าหน้าที่
-├── 📂 gas/                  # ซอร์สโค้ดสำหรับ Google Apps Script Backend
-│   ├── 📜 Code.gs           # โค้ดหลัก Google Apps Script (doPost Router, MealRecords, StandardPrices)
-│   └── 📜 FavoriteMenus.gs  # โค้ดจัดการสมุดสูตรอาหารและเมนูยอดฮิต (Sheet: FavoriteMenus)
-├── 📂 css/
-│   └── 🎨 styles.css        # CSS ตกแต่งเพิ่มเติม, Glassmorphism, Autocomplete, Toast & Print A4 CSS
-└── 📂 js/
-    ├── ⚙️ config.js         # ค่าคอนฟิกกลาง (API URL, อัตรงบประมาณ, ชื่อเดือนภาษาไทย)
-    ├── 🔌 api.js            # โมดูลเชื่อมต่อ Google Apps Script API (Meal Records, Standard Prices & Favorite Menus)
-    ├── 🏷️ standardPrices.js # โมดูลจัดการราคากลางวัตถุดิบรายเดือน, Autocomplete, Item Metadata & Auto-Recovery
-    ├── ⭐ favoriteMenus.js  # โมดูลจัดการสมุดสูตรอาหาร เมนูยอดฮิต และ Modal UI Controller
-    ├── 🚀 app.js            # คอนโทรลเลอร์หลักของระบบ (Init & Authentication)
-    ├── 📅 calendar.js       # ระบบประมวลผลและวาดตารางปฏิทิน (Direct Badges & Detail Tooltip)
-    ├── 🍱 mealModal.js      # ระบบจัดการฟอร์มลงรายการอาหาร คำนวณวัตถุดิบ & Menu Autocomplete
-    ├── 📊 stats.js          # ระบบประมวลผลสถิติ, สรุปปริมาณวัตถุดิบรายเดือน, ตัวกรองหมวดหมู่ & Export CSV
-    └── 🛠️ ui.js             # ตัวช่วยจัดการ UI (Toast Alert, Modal Management)
+```text
+index.html                  หน้าเว็บและแบบกรอก
+css/styles.css              รูปแบบหน้าจอและพิมพ์
+js/api.js                   HTTP action API
+js/calendar.js              ปฏิทินและ cache รายเดือน
+js/mealModal.js             แบบบันทึกอาหารและร่างที่ส่งไม่สำเร็จ
+js/favoriteMenus.js         คลังสูตรและการค้นหา
+js/menuRecovery.js          ดูเมนูจากมื้อเก่าก่อนเลือกเก็บสูตร
+js/standardPrices.js        ราคากลางและ UI สามหมวด/ค่าแก๊ส
+js/budgetSettings.js        งบต่อวันตามวันที่เริ่มใช้
+js/reportData.js            หมวด ข้อมูลย้อนหลัง และการรวมรายงาน
+js/stats.js                 หน้ารายงาน ตัวกรอง และ PDF สรุป
+js/excelExport.js           สร้าง workbook จากรายงานชุดเดียวกับ UI
+js/dailyExport.js           PDF รายวันและตัวอย่างฉบับร่าง
+gas/Code.gs                 router, MealRecords, StandardPrices
+gas/FavoriteMenus.gs        คลังสูตรและ upsert แบบมี lock
+gas/BudgetSettings.gs       งบต่อวัน ตรวจรหัสผ่าน/revision ก่อนเขียน
+vendor/                     ExcelJS bundle และ MIT notice
+tests/                      Node tests และ browser QA แบบแยกระบบจริง
+docs/                       audit, requirements, แผน และผลทดสอบ
 ```
 
----
+ไฟล์ราคากลาง Excel เดิมเป็นข้อมูลอ้างอิง ไม่ใช่ฐานข้อมูลมื้ออาหารจริง
+และไม่ได้เพิ่มระบบ import ใบเสนอราคาหรือข้อมูลผู้ขาย
 
-## 🚀 การติดตั้งและเริ่มใช้งาน (Getting Started)
+## ติดตั้งสำหรับทดสอบในเครื่อง
 
-### 1. การใช้งานบนเครื่อง Local / Web Server
-1. Clone หรือ Download โปรเจกต์นี้ลงในเครื่องของคุณ:
-   ```bash
-   git clone https://github.com/coolnut-academy/MealTrack-HongsonDromitory.git
-   ```
-2. เปิดโฟลเดอร์โปรเจกต์ด้วย Code Editor เช่น VS Code
-3. เปิดใช้งานผ่าน Web Server (เช่น **Live Server** ใน VS Code) หรือเปิดไฟล์ `index.html` ผ่าน Web Browser ที่รองรับ HTML5
+ต้องมี Node.js และ Python ที่รองรับ dependency ที่ pin ไว้
 
-### 2. การเชื่อมต่อ Backend (Google Apps Script)
-1. สร้าง Google Sheets สำหรับเก็บข้อมูลรายการอาหาร
-2. เขียนโค้ด Google Apps Script (GAS) เพื่อรองรับ `doGet` และ `doPost` ตาม Action:
-   - `verify_passcode`
-   - `get_month_data`
-   - `save_meal_record`
-   - `delete_meal_record`
-   - `get_standard_prices`
-   - `save_standard_prices`
-3. ตั้งค่าสิทธิ์ Deploy: **Execute as: `Me`**, **Who has access: `Anyone`**
-4. นำ URL ที่ได้มาวางที่ `API_URL` ในไฟล์ [js/config.js](file:///d:/MealTrack-HongsonDromitory/js/config.js)
-
----
-
-## ⚙️ การตั้งค่าระบบ (Configuration Options)
-
-สามารถตั้งค่าเบื้องต้นได้ที่ไฟล์ [js/config.js](file:///d:/MealTrack-HongsonDromitory/js/config.js):
-
-```javascript
-const CONFIG = {
-    // URL ของ Google Apps Script Web App
-    API_URL: "https://script.google.com/macros/s/.../exec",
-
-    // อัตราการคำนวณงบประมาณประจำวัน (บาท/วัน)
-    DAILY_BUDGET_RATE: 5780,
-
-    // คีย์สำหรับเก็บบันทึกสถานะการเข้าสู่ระบบใน LocalStorage
-    STORAGE_AUTH_KEY: "meal_tracker_auth"
-};
+```powershell
+npm ci
+npm test
+npm run lint:md
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium webkit
+npm run test:browser
 ```
 
----
+Browser QA intercept ทุก request ไป GAS และใช้ข้อมูลจำลองเท่านั้น
+บันทึกไฟล์ทดสอบ/ภาพ/PDF ใน `test-results/` ซึ่งไม่เก็บเข้า Git
+ดาวน์โหลด Tailwind 3.4.17 สำหรับทดสอบรูปแบบหน้าจอโดยไม่ส่งข้อมูลอาหารออกไป
 
-## 👨‍💻 ผู้พัฒนา (Developer Information)
+หากจะเปิดหน้าเว็บด้วย local server ต้องตั้ง `CONFIG.API_URL` เป็น staging
+ที่เจ้าของยืนยันก่อน ห้ามทดลองบันทึกข้อมูลกับ endpoint จริงโดยไม่ตั้งใจ
 
-<div align="center">
+## การนำขึ้นใช้งาน
 
-  <img src="Hs_logo_mid.png" width="80" alt="Logo">
+ต้องอัปเดตไฟล์ GAS ทั้ง 3 ไฟล์และ static frontend เป็นรุ่นที่เข้าคู่กัน
+พร้อมโฟลเดอร์ `vendor/` ดู [Release guide](docs/RELEASE_GUIDE.md)
+การแก้ source ใน repository ยังไม่เปลี่ยนเว็บไซต์หรือ Apps Script ที่ deploy อยู่
 
-  ### **นายสาธิต ศิริวัชน์ (COOLNUT)**
-  **ตำแหน่ง:** ผู้พัฒนาระบบเทคโนโลยีสารสนเทศ  
-  **หน่วยงาน:** โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์ฯ จังหวัดแม่ฮ่องสอน  
-  *สำนักงานเขตพื้นที่การศึกษามัธยมศึกษาแม่ฮ่องสอน*
+การอ่านข้อมูลจะไม่สร้าง sheet ใหม่ งบ `BudgetSettings` จะถูกเพิ่มเมื่อผู้ดูแล
+บันทึกงบผ่านหน้าเว็บสำเร็จครั้งแรก ไม่ต้องแก้ยอดเงินในประวัติเพื่อย้ายหมวด
 
-</div>
+`StandardPrices` ยังส่งออก stored bucket labels เดิมเพื่อให้ frontend เก่าอ่านได้
+และเพิ่ม category metadata แบบ optional ส่วน UI รุ่นใหม่แสดงหมวดเป้าหมาย
+ควรปิดแท็บเก่าและเปิดเว็บใหม่หลังอัปเดต เพราะการคำนวณงบในรุ่นเก่าเป็นค่าคงที่
 
----
+## เอกสารและข้อจำกัดการรับรอง
 
-## 📄 ลิขสิทธิ์และสิทธิ์การใช้งาน (License)
+- [ผลพัฒนาและขอบเขตที่ทดสอบ](docs/IMPLEMENTATION_RESULTS.md)
+- [สถานะงาน](progress.md) และ [แผนหลัก](implement_plan.md)
+- [ข้อกำหนด Excel](docs/EXCEL_EXPORT_SPEC.md)
+- [แผนรักษาข้อมูลและ rollback](docs/DATA_MIGRATION_PLAN.md)
+- [Dependency provenance](docs/DEPENDENCIES.md)
 
-สงวนลิขสิทธิ์ © 2026 **โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์สมเด็จพระเจ้าภคินีเธอ เจ้าฟ้าเพชรรัตนราชสุดา สิริโสภาพัณณวดี**  
-พัฒนาขึ้นเพื่อใช้งานภายในสถานศึกษาและส่งเสริมการบริหารจัดการโภชนาการนักเรียนอย่างมีประสิทธิภาพ
+ยังไม่ได้ทดสอบกับ GAS/Sheets staging จริง, Microsoft Excel desktop,
+เครื่องพิมพ์ หรือ iPad จริง การทดสอบ WebKit ไม่ใช่การรับรอง iPad/Safari จริง
+
+## ผู้พัฒนาและสิทธิ์การใช้งาน
+
+พัฒนาโดย นายสาธิต ศิริวัชน์ (COOLNUT)
+โรงเรียนห้องสอนศึกษา ในพระอุปถัมภ์ฯ จังหวัดแม่ฮ่องสอน
+สำนักงานเขตพื้นที่การศึกษามัธยมศึกษาแม่ฮ่องสอน
+
+สงวนลิขสิทธิ์ © 2026 โรงเรียนห้องสอนศึกษา
+ในพระอุปถัมภ์สมเด็จพระเจ้าภคินีเธอ เจ้าฟ้าเพชรรัตนราชสุดา สิริโสภาพัณณวดี
+ExcelJS เป็นซอฟต์แวร์ของบุคคลที่สามภายใต้ MIT ตาม notice ที่แนบ

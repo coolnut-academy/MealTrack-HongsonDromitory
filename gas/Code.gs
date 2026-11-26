@@ -42,6 +42,12 @@ function doPost(e) {
     else if (action === "save_standard_prices") {
       result = saveStandardPrices(payload.year, payload.month, payload.data);
     }
+    else if (action === "get_budget_settings") {
+      result = getBudgetSettings();
+    }
+    else if (action === "save_budget_settings") {
+      result = saveBudgetSettings(payload);
+    }
 
     return ContentService.createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
@@ -94,7 +100,8 @@ function findHeaderIndex(headers, possibleNames) {
 }
 
 function getMonthData(year, month) {
-  var sheet = getMealRecordsSheet();
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('MealRecords');
+  if (!sheet) return { success: true, data: [] };
   var data = sheet.getDataRange().getValues();
   if (data.length <= 1) return { success: true, data: [] };
 
@@ -106,8 +113,7 @@ function getMonthData(year, month) {
   var totalCostIdx = findHeaderIndex(headers, ["TotalCost", "total_cost"]);
   var statusIdx = findHeaderIndex(headers, ["Status", "status"]);
 
-  if (dateIdx === -1) dateIdx = 0;
-  if (mealTypeIdx === -1) mealTypeIdx = 1;
+  if ([dateIdx, mealTypeIdx, menuNameIdx, itemsIdx, totalCostIdx].some(function (index) { return index < 0; })) return { success: false, message: 'หัวตารางมื้ออาหารไม่ครบ กรุณาให้ผู้ดูแลตรวจสอบ' };
 
   var results = [];
   var targetYear = Number(year);
@@ -120,23 +126,18 @@ function getMonthData(year, month) {
     if (!rowDate) continue;
 
     var dateStr = "";
-    if (typeof rowDate === "string") {
-      dateStr = rowDate.trim();
-      if (dateStr.indexOf("T") !== -1) dateStr = dateStr.split("T")[0];
-      if (dateStr.indexOf(targetPrefix) !== 0) {
-        var d = new Date(rowDate);
-        if (isNaN(d.getTime()) || d.getFullYear() !== targetYear || (d.getMonth() + 1) !== targetMonth) {
-          continue;
-        }
-        dateStr = Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd");
-      }
-    } else if (rowDate instanceof Date) {
+    if (rowDate instanceof Date) {
       if (isNaN(rowDate.getTime())) continue;
-      if (rowDate.getFullYear() !== targetYear || (rowDate.getMonth() + 1) !== targetMonth) {
-        continue;
+      dateStr = Utilities.formatDate(rowDate, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    } else if (typeof rowDate === 'string') {
+      var raw = rowDate.trim().split('T')[0];
+      if (validMealDate_(raw)) dateStr = raw;
+      else {
+        var parsedDate = new Date(rowDate);
+        if (!isNaN(parsedDate.getTime())) dateStr = Utilities.formatDate(parsedDate, Session.getScriptTimeZone(), 'yyyy-MM-dd');
       }
-      dateStr = Utilities.formatDate(rowDate, Session.getScriptTimeZone(), "yyyy-MM-dd");
     }
+    if (dateStr.indexOf(targetPrefix + '-') !== 0) continue;
 
     if (!dateStr) continue;
 
@@ -154,7 +155,29 @@ function getMonthData(year, month) {
   return { success: true, data: results };
 }
 
+function validMealDate_(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  var parsed = new Date(date + 'T12:00:00Z');
+  return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
 function saveMealRecord(rec) {
+  if (!rec || !validMealDate_(rec.date) || ['มื้อเช้า', 'มื้อเที่ยง', 'มื้อกลางวัน', 'มื้อเย็น'].indexOf(rec.meal_type) < 0 || typeof rec.menu_name !== 'string' || !rec.menu_name.trim()) return { success: false, message: 'วันที่ มื้ออาหาร หรือชื่อเมนูไม่ถูกต้อง' };
+  var items;
+  try { items = typeof rec.items === 'string' ? JSON.parse(rec.items) : rec.items; }
+  catch (_) { return { success: false, message: 'อ่านวัตถุดิบไม่ได้' }; }
+  if (!Array.isArray(items) || !items.length || items.some(function (it) {
+    return !it || typeof it.item !== 'string' || !it.item.trim() || ['qty', 'price', 'total'].some(function (key) { return typeof it[key] !== 'number' || !isFinite(it[key]) || it[key] < 0; });
+  }) || typeof rec.total_cost !== 'number' || !isFinite(rec.total_cost) || rec.total_cost < 0) return { success: false, message: 'จำนวนวัตถุดิบหรือยอดเงินไม่ถูกต้อง' };
+  var sum = items.reduce(function (total, it) { return total + it.total; }, 0);
+  if (!isFinite(sum) || Math.abs(sum - rec.total_cost) > 0.005) return { success: false, message: 'ยอดรวมมื้อไม่ตรงกับวัตถุดิบ กรุณาตรวจสอบก่อนบันทึก' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return upsertMealRecord_(rec); }
+  finally { lock.releaseLock(); }
+}
+
+function upsertMealRecord_(rec) {
   if (!rec || !rec.date || !rec.meal_type) {
     return { success: false, message: "Missing record date or meal_type" };
   }
@@ -170,8 +193,7 @@ function saveMealRecord(rec) {
   var totalCostIdx = findHeaderIndex(headers, ["TotalCost", "total_cost"]);
   var statusIdx = findHeaderIndex(headers, ["Status", "status"]);
 
-  if (dateIdx === -1) dateIdx = 0;
-  if (mealTypeIdx === -1) mealTypeIdx = 1;
+  if ([dateIdx, mealTypeIdx, menuNameIdx, itemsIdx, totalCostIdx].some(function (index) { return index < 0; })) return { success: false, message: 'หัวตารางมื้ออาหารไม่ครบ กรุณาให้ผู้ดูแลตรวจสอบ' };
   if (menuNameIdx === -1) menuNameIdx = 2;
   if (itemsIdx === -1) itemsIdx = 3;
   if (totalCostIdx === -1) totalCostIdx = 4;
@@ -231,6 +253,14 @@ function saveMealRecord(rec) {
 }
 
 function deleteMealRecord(dateStr, mealType) {
+  if (!validMealDate_(dateStr) || ['มื้อเช้า', 'มื้อเที่ยง', 'มื้อกลางวัน', 'มื้อเย็น'].indexOf(mealType) < 0) return { success: false, message: 'วันที่หรือมื้ออาหารไม่ถูกต้อง' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return deleteMealRecordUnlocked_(dateStr, mealType); }
+  finally { lock.releaseLock(); }
+}
+
+function deleteMealRecordUnlocked_(dateStr, mealType) {
   if (!dateStr || !mealType) return { success: false, message: "Missing params" };
 
   var sheet = getMealRecordsSheet();
@@ -276,7 +306,8 @@ function getStandardPricesSheet() {
 }
 
 function getStandardPrices(year, month) {
-  var sheet = getStandardPricesSheet();
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StandardPrices');
+  if (!sheet) return { success: true, data: null };
   var data = sheet.getDataRange().getValues();
   if (data.length <= 1) return { success: true, data: null };
 
@@ -299,6 +330,19 @@ function getStandardPrices(year, month) {
 }
 
 function saveStandardPrices(year, month, priceDataStr) {
+  var data;
+  try { data = typeof priceDataStr === 'string' ? JSON.parse(priceDataStr) : priceDataStr; }
+  catch (_) { return { success: false, message: 'ข้อมูลราคากลางไม่ถูกต้อง' }; }
+  if (!Number.isInteger(Number(year)) || Number(year) < 1 || !Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12 || !data || !Array.isArray(data.categories) || data.categories.some(function (cat) {
+    return !cat || typeof cat.name !== 'string' || !Array.isArray(cat.items) || cat.items.some(function (it) { return !it || typeof it.name !== 'string' || !it.name.trim() || typeof it.unit !== 'string' || !it.unit.trim() || typeof it.price !== 'number' || !isFinite(it.price) || it.price < 0; });
+  })) return { success: false, message: 'ชื่อ หน่วย หรือราคากลางไม่ถูกต้อง' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return saveStandardPricesUnlocked_(year, month, data); }
+  finally { lock.releaseLock(); }
+}
+
+function saveStandardPricesUnlocked_(year, month, priceDataStr) {
   var sheet = getStandardPricesSheet();
   var data = sheet.getDataRange().getValues();
   

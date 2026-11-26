@@ -1,7 +1,7 @@
 /**
  * Calendar Logic (Grid view & Mobile Agenda view)
  */
-const _now = new Date();
+const _now = typeof ReportData !== 'undefined' ? new Date(`${ReportData.today()}T12:00:00`) : new Date();
 let currentYear = _now.getFullYear();
 let currentMonth = _now.getMonth() + 1; // 1-indexed (Jan=1 ... Dec=12)
 let monthData = {}; // Cache: { "YYYY-MM-DD": { "มื้อเช้า": record, "มื้อกลางวัน": record, "มื้อเย็น": record } }
@@ -20,21 +20,28 @@ function _loadFromLocalCache() {
     return null;
 }
 
-function _saveToLocalCache() {
-    try {
-        localStorage.setItem(_cacheKey(), JSON.stringify(monthData));
-    } catch (_) { /* storage full — silently skip */ }
+function saveMealMonthCache(year, month) {
+    const prefix = `${year}-${String(month).padStart(2, '0')}-`;
+    const entries = Object.fromEntries(Object.entries(monthData).filter(([date]) => date.startsWith(prefix)));
+    try { localStorage.setItem(`meal_cache_${year}_${month}`, JSON.stringify(entries)); } catch (_) {}
 }
 
+function _saveToLocalCache() { saveMealMonthCache(currentYear, currentMonth); }
+
+let calendarRequest = 0;
+
 async function loadCalendarView() {
+    const request = ++calendarRequest;
+    const year = currentYear, month = currentMonth;
     updateCalendarHeaderTitle();
+    if (typeof BudgetSettings !== 'undefined') BudgetSettings.load();
 
     // 1) Show cached data instantly (if available)
     const cached = _loadFromLocalCache();
     const hasCachedData = cached && Object.keys(cached).length > 0;
 
     if (hasCachedData) {
-        monthData = cached;
+        Object.assign(monthData, cached);
         renderCalendarGrid();
         renderMobileAgendaView();
         calculateAndRenderStats();
@@ -54,15 +61,18 @@ async function loadCalendarView() {
     let fetchSuccess = false;
     try {
         window._lastFetchStartTime = Date.now();
-        const res = await API.getMonthData(currentYear, currentMonth);
+        const res = await API.getMonthData(year, month);
+        if (request !== calendarRequest) return;
         if (res && res.success && Array.isArray(res.data)) {
-            organizeMonthDataCache(res.data);
-            _saveToLocalCache();
+            organizeMonthDataCache(res.data, year, month);
+            saveMealMonthCache(year, month);
             fetchSuccess = true;
         }
     } catch (err) {
         console.warn("Using offline / cached calendar data:", err);
     }
+
+    if (request !== calendarRequest) return;
 
     // Finish progress loader smoothly
     if (typeof ProgressLoader !== 'undefined') {
@@ -73,11 +83,7 @@ async function loadCalendarView() {
         UI.setSyncStatus(fetchSuccess ? 'synced' : (Object.keys(monthData).length > 0 ? 'cached' : 'error'));
     }
 
-    // Ensure active month standard prices are synced
-    if (typeof StandardPrices !== 'undefined') {
-        const stdPrices = StandardPrices.getForMonth(currentYear, currentMonth);
-        StandardPrices.propagatePriceChanges(currentYear, currentMonth, stdPrices);
-    }
+    // Read saved meal amounts as-is. Price changes apply to new meals only.
 
     // Prefetch favorite menus in background
     if (typeof FavoriteMenus !== 'undefined') {
@@ -113,47 +119,36 @@ function changeMonth(delta) {
 }
 
 function resetToCurrentMonth() {
-    const now = new Date();
+    const now = typeof ReportData !== 'undefined' ? new Date(`${ReportData.today()}T12:00:00`) : new Date();
     currentYear = now.getFullYear();
     currentMonth = now.getMonth() + 1;
     loadCalendarView();
 }
 
-function organizeMonthDataCache(recordsArray) {
+function organizeMonthDataCache(recordsArray, year = currentYear, month = currentMonth) {
+    const prefix = `${year}-${String(month).padStart(2, '0')}-`;
     const serverData = {};
-    recordsArray.forEach(rec => {
-        if (!rec.date) return;
-        let dStr = String(rec.date).trim();
-        if (dStr.includes('T')) dStr = dStr.split('T')[0];
-
-        // Normalize date to YYYY-MM-DD format
-        const parts = dStr.split('-');
-        if (parts.length === 3) {
-            const y = parts[0];
-            const m = parts[1].padStart(2, '0');
-            const d = parts[2].padStart(2, '0');
-            dStr = `${y}-${m}-${d}`;
-        }
-
-        if (!serverData[dStr]) {
-            serverData[dStr] = {};
-        }
-        serverData[dStr][rec.meal_type] = rec;
-    });
-
-    // Merge server data into monthData
-    Object.keys(serverData).forEach(dStr => {
-        if (!monthData[dStr]) monthData[dStr] = {};
-        Object.keys(serverData[dStr]).forEach(mealType => {
-            const localRec = monthData[dStr][mealType];
-            const serverRec = serverData[dStr][mealType];
-            // Keep local version if it has a local save timestamp newer than fetch
-            if (localRec && localRec._localSaveTime && localRec._localSaveTime > (window._lastFetchStartTime || 0)) {
-                return;
+    for (const rec of recordsArray) {
+        if (typeof rec?.date !== 'string') continue;
+        const date = rec.date.split('T')[0].trim();
+        if (!date.startsWith(prefix)) continue;
+        if (!serverData[date]) serverData[date] = {};
+        serverData[date][rec.meal_type] = rec;
+    }
+    for (const date of Object.keys(monthData)) {
+        if (!date.startsWith(prefix)) continue;
+        for (const [meal, local] of Object.entries(monthData[date] || {})) {
+            if (!serverData[date]?.[meal] && local?._localSaveTime) {
+                // Keep possibly unsent legacy data as a recoverable draft, not a confirmed total.
+                try {
+                    const key = `meal_pending_${date}_${meal === 'มื้อกลางวัน' ? 'มื้อเที่ยง' : meal}`;
+                    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ ...local, _pending: true }));
+                } catch (_) {}
             }
-            monthData[dStr][mealType] = serverRec;
-        });
-    });
+        }
+        delete monthData[date];
+    }
+    Object.assign(monthData, serverData);
 }
 
 function renderEmptyCalendarGrid() {

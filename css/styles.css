@@ -77,6 +77,7 @@ body {
 @keyframes fadeIn {
     from { opacity: 0; }
     to { opacity: 1; }
+}
 @keyframes slideUp {
     from { transform: translateY(16px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
@@ -217,7 +218,8 @@ html, body {
     }
 
     /* 2. Hide all body children except the targeted print area */
-    body.printing-daily > *:not(#dailyOfficialPrintArea) {
+    body.printing-daily > *:not(#dailyOfficialPrintArea),
+    body.printing-stats > *:not(#statsModal) {
         display: none !important;
         visibility: hidden !important;
         height: 0 !important;
@@ -231,6 +233,7 @@ html, body {
     header, footer, main, nav,
     #authModal, #mealModal, #standardPricesModal, #addStandardItemModal,
     #favoriteMenusModal, #favMenuFormModal, #dailyExportModal, #dailyPreviewModal,
+    #budgetSettingsModal, #menuRecoveryModal,
     #statsModal, #toastContainer, #topProgressBarContainer, #mobileMenuDrawer,
     #mobileMenuBackdrop, .no-print, [no-print] {
         display: none !important;
@@ -268,6 +271,58 @@ html, body {
         padding: 0 !important;
         background: #ffffff !important;
     }
+    body.printing-stats #statsModal {
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        page: stats-report;
+        animation: none !important;
+        transition: none !important;
+        opacity: 1 !important;
+        backdrop-filter: none !important;
+    }
+    body.printing-stats #statsModal > div,
+    body.printing-stats #printReportArea {
+        display: block !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        animation: none !important;
+        opacity: 1 !important;
+    }
+    body.printing-stats #printReportArea .overflow-x-auto {
+        overflow: visible !important;
+    }
+    body.printing-stats #printReportArea .overflow-hidden {
+        overflow: visible !important;
+    }
+    body.printing-stats .report-data-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        table-layout: fixed;
+        font-size: 8pt;
+    }
+    body.printing-stats #ingredientHighlightCards { display: none !important; }
+    body.printing-stats .report-data-table th:nth-child(1) { width: 4%; }
+    body.printing-stats .report-data-table th:nth-child(2) { width: 22%; }
+    body.printing-stats .report-data-table th:nth-child(3) { width: 19%; }
+    body.printing-stats .report-data-table th:nth-child(4) { width: 12%; }
+    body.printing-stats .report-data-table th:nth-child(5) { width: 9%; }
+    body.printing-stats .report-data-table th:nth-child(6) { width: 12%; }
+    body.printing-stats .report-data-table th:nth-child(7) { width: 13%; }
+    body.printing-stats .report-data-table th:nth-child(8) { width: 9%; }
+    body.printing-stats .report-data-table th,
+    body.printing-stats .report-data-table td {
+        overflow-wrap: anywhere;
+        padding: 3px;
+    }
+    body.printing-stats #statsModal thead { display: table-header-group; }
+    body.printing-stats #statsModal tfoot { display: table-row-group; }
+    body.printing-stats #statsModal tr { break-inside: avoid; }
     body.printing-stats #printReportArea * {
         visibility: visible !important;
     }
@@ -303,6 +358,15 @@ html, body {
         margin-top: 12px !important;
     }
 }
+
+@page stats-report {
+    size: A4 landscape;
+    margin: 10mm;
+}
+
+.report-data-table { min-width: 960px; }
+.report-data-table th { padding: 0.5rem; }
+button:disabled { opacity: 0.55; cursor: wait; }
 
 /* Autocomplete Dropdown Styling */
 .autocomplete-dropdown {

@@ -23,6 +23,7 @@ const API = {
                 signal: controller.signal
             });
             clearTimeout(timeoutId);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
             return data;
         } catch (err) {
@@ -55,12 +56,11 @@ const API = {
             if (res && res.success && Array.isArray(res.data)) {
                 // Ensure items array is parsed correctly
                 res.data.forEach(rec => {
+                    if (!rec || typeof rec !== 'object') return;
                     if (typeof rec.items === 'string') {
                         try {
                             rec.items = JSON.parse(rec.items);
-                        } catch (e) {
-                            rec.items = [];
-                        }
+                        } catch (_) { /* Preserve unreadable raw JSON for report diagnostics. */ }
                     }
                 });
             }
@@ -81,7 +81,8 @@ const API = {
     async getStandardPrices(year, month) {
         try {
             const res = await this.call('get_standard_prices', { year, month });
-            if (res && res.success && res.data) {
+            if (res && res.success) {
+                if (res.data === null) return { success: true, data: null };
                 if (typeof res.data === 'string') {
                     try { return { success: true, data: JSON.parse(res.data) }; } catch (e) {}
                 }
@@ -102,7 +103,7 @@ const API = {
             const res = await this.call('get_favorite_menus');
             if (res && res.success && Array.isArray(res.data)) {
                 res.data.forEach(item => {
-                    if (typeof item.items === 'string') {
+                    if (item && typeof item.items === 'string') {
                         try { item.items = JSON.parse(item.items); } catch (e) { item.items = []; }
                     }
                 });
@@ -114,10 +115,18 @@ const API = {
     },
 
     async saveFavoriteMenu(menu) {
-        return await this.call('save_favorite_menu', { menu });
+        return await this.call('save_favorite_menu', { menu }, 0);
     },
 
     async deleteFavoriteMenu(id) {
-        return await this.call('delete_favorite_menu', { id });
+        return await this.call('delete_favorite_menu', { id }, 0);
+    },
+
+    async getBudgetSettings() {
+        return await this.call('get_budget_settings');
+    },
+
+    async saveBudgetSettings(settings) {
+        return await this.call('save_budget_settings', settings, 0);
     }
 };

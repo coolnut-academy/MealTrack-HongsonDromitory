@@ -97,9 +97,14 @@ const DailyExport = {
     /**
      * ดึงข้อมูลรายการอาหารทั้ง 3 มื้อของวันที่ระบุ
      */
-    getDayData(dateStr) {
+    getDayData(dateStr, draft = null) {
         const mData = (typeof monthData !== 'undefined' && monthData) ? monthData : {};
-        const dayEntries = mData[dateStr] || {};
+        const dayEntries = { ...(mData[dateStr] || {}) };
+        if (draft && draft.date === dateStr) {
+            const key = draft.meal_type === 'มื้อกลางวัน' ? 'มื้อเที่ยง' : draft.meal_type;
+            dayEntries[key] = draft;
+            if (key === 'มื้อเที่ยง') delete dayEntries['มื้อกลางวัน'];
+        }
 
         const bRec = dayEntries['มื้อเช้า'] || null;
         const lRec = dayEntries['มื้อเที่ยง'] || dayEntries['มื้อกลางวัน'] || null;
@@ -121,9 +126,9 @@ const DailyExport = {
         const dCost = getCost(dRec);
         const totalSpent = bCost + lCost + dCost;
 
-        const allocatedBudget = (typeof CONFIG !== 'undefined' && CONFIG.DAILY_BUDGET_RATE)
-            ? CONFIG.DAILY_BUDGET_RATE
-            : 5780;
+        const allocatedBudget = typeof BudgetSettings !== 'undefined'
+            ? BudgetSettings.resolveForDate(dateStr)
+            : (typeof CONFIG !== 'undefined' ? CONFIG.DAILY_BUDGET_RATE : 5780);
         const diffBudget = allocatedBudget - totalSpent;
 
         return {
@@ -137,7 +142,8 @@ const DailyExport = {
             totalSpent,
             allocatedBudget,
             diffBudget,
-            hasData: Boolean(bRec || lRec || dRec)
+            hasData: Boolean(bRec || lRec || dRec),
+            isDraft: !!draft
         };
     },
 
@@ -145,18 +151,11 @@ const DailyExport = {
      * เปิด Modal เลือกวันที่และส่งออกรายงานด่วน (จากหน้าปฏิทิน หรือจากหน้า MealModal)
      */
     openSelector(defaultDate = "") {
-        // หากเปิดจากหน้า MealModal ให้บันทึกการแก้ไขชั่วคราวลง memory เพื่อให้สรุปแสดงผลทันที
-        if (typeof MealModal !== 'undefined' && MealModal.selectedDateStr && MealModal.activeRecord && MealModal.selectedMealType) {
-            const activeDate = MealModal.selectedDateStr;
-            if (typeof monthData !== 'undefined') {
-                if (!monthData[activeDate]) monthData[activeDate] = {};
-                monthData[activeDate][MealModal.selectedMealType] = JSON.parse(JSON.stringify(MealModal.activeRecord));
-            }
-        }
+        this.previewDraft = null;
 
         let targetDate = defaultDate;
         if (!targetDate) {
-            const today = new Date();
+            const today = new Date(`${ReportData.today()}T12:00:00`);
             const y = today.getFullYear();
             const m = (today.getMonth() + 1).toString().padStart(2, '0');
             const d = today.getDate().toString().padStart(2, '0');
@@ -216,7 +215,7 @@ const DailyExport = {
      * ตั้งวันที่เป็นวันนี้
      */
     setDateToToday() {
-        const today = new Date();
+        const today = new Date(`${ReportData.today()}T12:00:00`);
         const y = today.getFullYear();
         const m = (today.getMonth() + 1).toString().padStart(2, '0');
         const d = today.getDate().toString().padStart(2, '0');
@@ -312,7 +311,7 @@ const DailyExport = {
                     </div>
                     <div>
                         <p class="font-bold text-slate-800">รวมค่าใช้จ่ายจริง 3 มื้อ: <span class="text-emerald-850 font-black text-sm">${info.totalSpent.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> บาท</p>
-                        <p class="text-[11px] text-slate-500">งบประมาณจัดสรรประจำวัน: ${info.allocatedBudget.toLocaleString('th-TH')} บาท (ม.ต้น 40 บ. + ม.ปลาย 60 บ.)</p>
+                        <p class="text-[11px] text-slate-500">งบประมาณจัดสรรประจำวัน: ${info.allocatedBudget.toLocaleString('th-TH')} บาท (ตามวันที่เริ่มใช้งบ)</p>
                     </div>
                 </div>
             </div>
@@ -325,35 +324,19 @@ const DailyExport = {
      * ค้นหาหน่วยนับของวัตถุดิบจากระบบราคากลางอย่างปลอดภัย
      */
     findItemUnit(itemName, dateStr) {
-        if (!itemName) return "หน่วย";
-        try {
-            if (typeof StandardPrices !== 'undefined' && StandardPrices.searchItems && dateStr) {
-                const parts = dateStr.split('-').map(Number);
-                if (parts.length >= 2) {
-                    const results = StandardPrices.searchItems(itemName.trim(), parts[0], parts[1]);
-                    if (results && results.length > 0) {
-                        const exact = results.find(r => r.name && r.name.trim() === itemName.trim()) || results[0];
-                        if (exact && exact.unit) return exact.unit;
-                    }
-                }
-            }
-        } catch (_) {}
-
-        const clean = itemName.trim();
-        if (clean.includes('ข้าวสาร') || clean.includes('หมู') || clean.includes('ไก่') || clean.includes('ผัก') || clean.includes('เนื้อ') || clean.includes('น้ำตาล') || clean.includes('เกลือ')) return "กก.";
-        if (clean.includes('ไข่')) return "แผง";
-        if (clean.includes('น้ำมัน') || clean.includes('ซีอิ๊ว') || clean.includes('น้ำปลา') || clean.includes('ซอส')) return "ขวด";
-        if (clean.includes('กะทิ') || clean.includes('ปลากระป๋อง')) return "กระป๋อง";
-        if (clean.includes('แก๊ส')) return "ถัง";
-        if (clean.includes('มัด') || clean.includes('กะเพรา') || clean.includes('โหระพา')) return "มัด";
-        return "หน่วย";
+        if (typeof StandardPrices !== 'undefined' && dateStr) {
+            const [year, month] = dateStr.split('-').map(Number);
+            const meta = StandardPrices.getItemMeta(itemName, year, month);
+            return meta.unit || 'ไม่ทราบหน่วย';
+        }
+        return 'ไม่ทราบหน่วย';
     },
 
     /**
      * สร้าง HTML เอกสารรายงานราชการฉบับทางการ 100% (Official Government Document)
      */
-    generateOfficialReportHTML(dateStr) {
-        const info = this.getDayData(dateStr);
+    generateOfficialReportHTML(dateStr, draft = null) {
+        const info = this.getDayData(dateStr, draft);
         const thaiFullDate = this.formatFullThaiDate(dateStr);
         const bahtTextStr = this.bahtText(info.totalSpent);
 
@@ -443,7 +426,7 @@ const DailyExport = {
                 <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 9.5pt; border: 1px solid #000;">
                     <tr>
                         <td style="padding: 3px 6px; width: 55%; border: 1px solid #000; background-color: #fafafa;">
-                            <strong>ประจำวัน:</strong> ${thaiFullDate}
+                            <strong>ประจำวัน:</strong> ${thaiFullDate}${info.isDraft ? ' (ฉบับร่าง ยังไม่ได้บันทึก)' : ''}
                         </td>
                         <td style="padding: 3px 6px; width: 45%; border: 1px solid #000; background-color: #fafafa;">
                             <strong>กลุ่มเป้าหมาย:</strong> นักเรียนพักนอน ม.ต้น 86 คน, ม.ปลาย 39 คน (รวม 125 คน)
@@ -451,7 +434,7 @@ const DailyExport = {
                     </tr>
                     <tr>
                         <td style="padding: 3px 6px; border: 1px solid #000;">
-                            <strong>งบประมาณจัดสรรประจำวัน:</strong> 5,780.00 บาท (ม.ต้น 40 บ. + ม.ปลาย 60 บ.)
+                            <strong>งบประมาณจัดสรรประจำวัน:</strong> ${info.allocatedBudget.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท (ตามวันที่เริ่มใช้งบ)${typeof BudgetSettings !== 'undefined' && !BudgetSettings.confirmed ? ' — งบอ้างอิงจากเครื่อง ยังไม่ได้ยืนยันข้อมูลส่วนกลาง' : ''}
                         </td>
                         <td style="padding: 3px 6px; border: 1px solid #000;">
                             <strong>รวมค่าใช้จ่ายจริง 3 มื้อ:</strong> <strong>${info.totalSpent.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> บาท
@@ -535,7 +518,7 @@ const DailyExport = {
     /**
      * สั่งพิมพ์ / ส่งออกเป็น PDF ทันทีสำหรับวันที่ระบุ (1-Page A4 Isolated Output)
      */
-    exportPDF(dateStr = "") {
+    exportPDF(dateStr = "", draft = null) {
         try {
             let targetDate = dateStr;
             if (!targetDate) {
@@ -544,14 +527,15 @@ const DailyExport = {
             }
             if (!targetDate) targetDate = this.selectedDate;
             if (!targetDate) {
-                const today = new Date();
+                const today = new Date(`${ReportData.today()}T12:00:00`);
                 const y = today.getFullYear();
                 const m = (today.getMonth() + 1).toString().padStart(2, '0');
                 const d = today.getDate().toString().padStart(2, '0');
                 targetDate = `${y}-${m}-${d}`;
             }
 
-            const reportHTML = this.generateOfficialReportHTML(targetDate);
+            if (!draft && this.previewDraft?.date === targetDate) draft = this.previewDraft;
+            const reportHTML = this.generateOfficialReportHTML(targetDate, draft);
 
             // 1. อัปเดตเนื้อหาลงใน Container สำหรับ fallback
             const printArea = document.getElementById('dailyOfficialPrintArea');
@@ -664,84 +648,31 @@ const DailyExport = {
     /**
      * แสดงตัวอย่างเอกสารราชการฉบับทางการของวันที่กำลังเปิดอยู่ใน MealModal ทันทีโดยไม่ต้องเลือกวันซ้ำ
      */
+    currentDraft() {
+        if (typeof MealModal === 'undefined' || !MealModal.activeRecord) return null;
+        const draft = JSON.parse(JSON.stringify(MealModal.activeRecord));
+        draft.date = MealModal.selectedDateStr;
+        draft.meal_type = MealModal.selectedMealType;
+        const input = document.getElementById('menuNameInput');
+        if (input) draft.menu_name = input.value.trim();
+        return draft;
+    },
+
     previewCurrentDatePDF() {
-        try {
-            let activeDate = "";
-            if (typeof MealModal !== 'undefined' && MealModal.selectedDateStr) {
-                activeDate = MealModal.selectedDateStr;
-
-                // ซิงค์ชื่อเมนูและรายการที่กำลังพิมพ์อยู่ในฟอร์มเข้าหน่วยความจำทันทีก่อนแสดงตัวอย่าง
-                const menuInput = document.getElementById('menuNameInput');
-                if (menuInput && MealModal.activeRecord) {
-                    MealModal.activeRecord.menu_name = menuInput.value.trim();
-                }
-
-                if (MealModal.activeRecord && MealModal.selectedMealType) {
-                    if (typeof monthData !== 'undefined') {
-                        if (!monthData[activeDate]) monthData[activeDate] = {};
-                        monthData[activeDate][MealModal.selectedMealType] = JSON.parse(JSON.stringify(MealModal.activeRecord));
-                    }
-                }
-            }
-
-            if (!activeDate) {
-                const today = new Date();
-                const y = today.getFullYear();
-                const m = (today.getMonth() + 1).toString().padStart(2, '0');
-                const d = today.getDate().toString().padStart(2, '0');
-                activeDate = `${y}-${m}-${d}`;
-            }
-
-            this.selectedDate = activeDate;
-            this.previewPDF(activeDate);
-        } catch (err) {
-            console.error("Error in previewCurrentDatePDF:", err);
-            UI.showToast("เกิดข้อผิดพลาดในการเปิดตัวอย่างรายงาน: " + err.message, "error");
-        }
+        const draft = this.currentDraft();
+        if (!draft) { UI.showToast('กรุณาเลือกวันที่ก่อน', 'warning'); return; }
+        this.selectedDate = draft.date;
+        this.previewPDF(draft.date, draft);
     },
 
-    /**
-     * ส่งออก PDF ทันทีของวันที่เปิดอยู่ใน MealModal
-     */
     exportCurrentDatePDF() {
-        try {
-            let activeDate = "";
-            if (typeof MealModal !== 'undefined' && MealModal.selectedDateStr) {
-                activeDate = MealModal.selectedDateStr;
-
-                // บันทึกความเปลี่ยนแปลงใน activeRecord ลง memory ก่อนส่งออก
-                const menuInput = document.getElementById('menuNameInput');
-                if (menuInput && MealModal.activeRecord) {
-                    MealModal.activeRecord.menu_name = menuInput.value.trim();
-                }
-
-                if (MealModal.activeRecord && MealModal.selectedMealType) {
-                    if (typeof monthData !== 'undefined') {
-                        if (!monthData[activeDate]) monthData[activeDate] = {};
-                        monthData[activeDate][MealModal.selectedMealType] = JSON.parse(JSON.stringify(MealModal.activeRecord));
-                    }
-                }
-            }
-
-            if (!activeDate) {
-                const today = new Date();
-                const y = today.getFullYear();
-                const m = (today.getMonth() + 1).toString().padStart(2, '0');
-                const d = today.getDate().toString().padStart(2, '0');
-                activeDate = `${y}-${m}-${d}`;
-            }
-
-            this.exportPDF(activeDate);
-        } catch (err) {
-            console.error("Error in exportCurrentDatePDF:", err);
-            UI.showToast("เกิดข้อผิดพลาดในการส่งออก PDF: " + err.message, "error");
-        }
+        const draft = this.currentDraft();
+        if (!draft) { UI.showToast('กรุณาเลือกวันที่ก่อน', 'warning'); return; }
+        this.selectedDate = draft.date;
+        this.exportPDF(draft.date, draft);
     },
 
-    /**
-     * แสดงตัวอย่างเอกสารฉบับทางการบนหน้าจอก่อนพิมพ์
-     */
-    previewPDF(dateStr = "") {
+    previewPDF(dateStr = "", draft = null) {
         try {
             let targetDate = dateStr;
             if (!targetDate) {
@@ -750,16 +681,18 @@ const DailyExport = {
             }
             if (!targetDate) targetDate = this.selectedDate;
             if (!targetDate) {
-                const today = new Date();
+                const today = new Date(`${ReportData.today()}T12:00:00`);
                 const y = today.getFullYear();
                 const m = (today.getMonth() + 1).toString().padStart(2, '0');
                 const d = today.getDate().toString().padStart(2, '0');
                 targetDate = `${y}-${m}-${d}`;
             }
 
+            this.previewDraft = draft;
+            this.selectedDate = targetDate;
             const container = document.getElementById('dailyPreviewModalBody');
             if (container) {
-                container.innerHTML = this.generateOfficialReportHTML(targetDate);
+                container.innerHTML = this.generateOfficialReportHTML(targetDate, draft);
             }
 
             this.closeSelector();

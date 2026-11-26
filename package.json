@@ -1,0 +1,17 @@
+{
+  "name": "mealtrack-hongson-dormitory",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "test:browser": "python tests/browser_qa.py",
+    "lint:md": "markdownlint-cli2 *.md docs/*.md"
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  },
+  "overrides": {
+    "micromark-extension-math": {
+      "katex": "0.18.2"
+    }
+  }
+}
