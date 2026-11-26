@@ -189,7 +189,7 @@ const Stats = {
         const kgRows = ingredients.filter(row => row.unit === 'กิโลกรัม' && row.qty !== null);
         const rice = kgRows.filter(row => CategoryPolicy.normalize(row.name) === 'ข้าวสาร').reduce((sum, row) => sum + row.qty, 0);
         const pork = kgRows.filter(row => row.categoryId === 'meat' && row.name.includes('หมู'));
-        const chicken = kgRows.filter(row => row.categoryId === 'meat' && row.name.startsWith('ไก่'));
+        const chicken = kgRows.filter(row => row.categoryId === 'meat' && row.name.includes('ไก่'));
         const dry = ingredients.filter(row => row.categoryId === 'rice_dry');
         const sum = (list, key) => list.reduce((n, row) => n + (row[key] ?? 0), 0);
         set('statRiceKg', this.quantity(rice)); set('statRiceBags', (rice / 45).toFixed(1));

@@ -180,3 +180,24 @@ test('MENU-03/MIG-01: recovery preview is read-only, preserves actual ingredient
     assert.equal(result.invalid, 1);
     assert.equal(JSON.stringify(s.context.records), before);
 });
+
+test('CAT-01: real fresh meat and fish items map to meat without absorbing vegetables', () => {
+    const s = setup();
+    for (const item of ['เนื้อไก่', 'เลือดไก่', 'ปลานิล', 'ปลาดุก', 'ปลาสวาย']) {
+        assert.equal(s.run(`CategoryPolicy.classify('${item}','อาหารสด').id`), 'meat');
+    }
+    assert.equal(s.run("CategoryPolicy.classify('คะน้า','อาหารสด').id"), 'review');
+});
+
+test('PRICE-03: unused zero-qty zero-total rows do not blank out valid unit prices or trigger weighted price', () => {
+    const result = report(setup(), [
+        meal([{ item: 'หมูบด', qty: 10, price: 180, total: 1800, unit: 'กิโลกรัม' }]),
+        { date: '2026-11-24', meal_type: 'มื้อเที่ยง', total_cost: 0, status: 'COMPLETE', items: [{ item: 'หมูบด', qty: 0, price: 165, total: 0, unit: 'กิโลกรัม' }] }
+    ]);
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].qty, 10);
+    assert.equal(result.rows[0].total, 1800);
+    assert.equal(result.rows[0].unitPrice, 180);
+    assert.equal(result.rows[0].priceBasis, 'single');
+    assert.deepEqual(result.rows[0].reviewReasons, []);
+});

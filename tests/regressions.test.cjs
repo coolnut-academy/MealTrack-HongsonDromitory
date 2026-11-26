@@ -104,3 +104,12 @@ test('REP-02: API preserves unreadable ItemsJSON for report diagnostics', async 
     const res = await s.run('API.getMonthData(2026,11)');
     assert.equal(res.data[0].items, 'broken JSON');
 });
+
+test('REG-02: DailyExport.setDateToToday sets today date and input value without ReferenceError', () => {
+    const s = sandbox(['js/config.js', 'js/reportData.js', 'js/dailyExport.js']);
+    const dateInput = { value: '' };
+    s.elements.set('dailyExportDateInput', dateInput);
+    s.run("ReportData.today=()=>'2026-11-26';DailyExport.setDateToToday()");
+    assert.equal(s.run('DailyExport.selectedDate'), '2026-11-26');
+    assert.equal(dateInput.value, '2026-11-26');
+});

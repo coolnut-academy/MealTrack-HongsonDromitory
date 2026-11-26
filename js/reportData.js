@@ -17,7 +17,11 @@ const CategoryPolicy = {
         const label = this.normalize(category);
         if (['อาหารแห้ง/เครื่องปรุง', 'ข้าวสาร เครื่องปรุง และอาหารแห้ง'].includes(label)) return this.groups[1];
         if (['ผักสดและผลไม้', 'ผักและผลไม้'].includes(label)) return this.groups[2];
-        const proteins = ['ไก่บด', 'ไก่สับ', 'ไก่ชิ้น', 'ลูกชิ้นหมู', 'หมูแดง', 'หมูบด', 'หมูสับ', 'หมูสด', 'หมูยอ', 'ไส้กรอก', 'ปลาทู', 'กระดูกหมู'];
+        const proteins = [
+            'ไก่บด', 'ไก่สับ', 'ไก่ชิ้น', 'เนื้อไก่', 'เลือดไก่',
+            'ลูกชิ้นหมู', 'หมูแดง', 'หมูบด', 'หมูสับ', 'หมูสด', 'หมูยอ', 'ไส้กรอก', 'กระดูกหมู',
+            'ปลาทู', 'ปลานิล', 'ปลาดุก', 'ปลาสวาย'
+        ];
         if (label === 'เนื้อสัตว์' || proteins.includes(n)) return this.groups[0];
         return { id: 'review', name: category || 'รอตรวจสอบหมวด', icon: '📋', review: true };
     },
@@ -147,17 +151,18 @@ const ReportData = {
                     quantityKnown: true, amountKnown: true, positiveQuantities: true
                 });
                 const row = groups.get(key);
+                const unusedZero = qty === 0 && amount === 0;
                 if (qty === null) row.quantityKnown = false; else row.qty += qty;
-                if (qty === null || qty <= 0) row.positiveQuantities = false;
+                if (!unusedZero && (qty === null || qty <= 0)) row.positiveQuantities = false;
                 if (amount === null) row.amountKnown = false; else row.total += amount;
-                if (price !== null && !row.prices.includes(price)) row.prices.push(price);
+                if (!unusedZero && price !== null && !row.prices.includes(price)) row.prices.push(price);
                 row.sourceRefs.push({ recordIndex, itemIndex, date, mealType });
                 if (!row.metadataProvenance.includes(meta.provenance)) row.metadataProvenance.push(meta.provenance);
                 const reasons = [];
                 if (meta.group.review) reasons.push('ต้องตรวจสอบหมวด');
                 if (!meta.unit) reasons.push('ไม่ทราบหน่วย');
                 if (!name) reasons.push('ไม่ระบุชื่อ');
-                if (qty === null || qty <= 0) reasons.push('ปริมาณไม่เป็นจำนวนบวก');
+                if (!unusedZero && (qty === null || qty <= 0)) reasons.push('ปริมาณไม่เป็นจำนวนบวก');
                 if (amount === null) reasons.push('ไม่ทราบยอดเงิน');
                 if (qty !== null && qty < 0 || amount !== null && amount < 0) reasons.push('รายการติดลบ ต้องตรวจสอบ');
                 if (row.categoryId !== meta.group.id) {

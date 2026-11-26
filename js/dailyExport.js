@@ -219,7 +219,7 @@ const DailyExport = {
         const y = today.getFullYear();
         const m = (today.getMonth() + 1).toString().padStart(2, '0');
         const d = today.getDate().toString().padStart(2, '0');
-        this.selectedDate = `${y}-${m}-${day}`;
+        this.selectedDate = `${y}-${m}-${d}`;
 
         const inputEl = document.getElementById('dailyExportDateInput');
         if (inputEl) inputEl.value = this.selectedDate;
