@@ -572,7 +572,7 @@
             </div>
 
             <!-- Category Filter Tabs -->
-            <p class="px-4 py-2 text-xs text-emerald-800 bg-emerald-50">ราคาใหม่นี้ใช้กับมื้อที่สร้างหรือเลือกสูตรใหม่ มื้อที่บันทึกไว้จะไม่เปลี่ยนตาม</p>
+            <p class="px-4 py-2 text-xs text-emerald-800 bg-emerald-50">ราคาใหม่นี้ใช้กับมื้อที่สร้างหรือเลือกสูตรใหม่ และคอลัมน์ราคากลางในรายงานสรุปวัตถุดิบ โดยไม่เปลี่ยนยอดค่าใช้จ่ายจริงของมื้อที่บันทึกไว้แล้ว</p>
             <div id="stdPricesCategoryNav"
                 class="flex items-center border-b border-slate-200 bg-slate-50 px-4 sm:px-6 py-2.5 gap-2 overflow-x-auto shrink-0">
                 <!-- Category Tab Buttons Rendered via JS -->
@@ -706,7 +706,7 @@
     <div id="statsModal"
         class="fixed inset-0 z-40 hidden flex items-center justify-center p-2 sm:p-4 modal-backdrop overflow-y-auto">
         <div
-            class="glass-panel w-full max-w-5xl rounded-2xl shadow-2xl border border-slate-200 my-4 sm:my-8 overflow-hidden flex flex-col max-h-[92vh] animate-slide-up">
+            class="glass-panel w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 my-4 sm:my-8 overflow-hidden flex flex-col max-h-[92vh] animate-slide-up">
             <!-- Modal Header -->
             <div class="bg-emerald-850 text-white px-5 sm:px-6 py-4 flex items-center justify-between no-print">
                 <div class="flex items-center gap-2.5">
@@ -924,36 +924,54 @@
                         </div>
                     </div>
 
-                    <p class="no-print text-xs text-slate-500">ถ้าดูในมือถือ ให้เลื่อนตารางไปทางซ้ายเพื่อดูคอลัมน์ราคาและยอดเงินด้านขวา</p>
+                    <p class="no-print text-xs text-slate-500">ถ้าดูในมือถือ ให้เลื่อนตารางไปทางซ้ายเพื่อดูคอลัมน์ราคากลางและยอดเงินด้านขวา</p>
+                    <!-- Missing Reference Price Alert Banner -->
+                    <div id="missingRefPriceAlert" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div class="space-y-0.5 flex-1 min-w-[200px]">
+                            <p id="missingRefPriceTitle" class="font-bold flex items-center gap-1.5">
+                                <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+                                <span>พบรายการที่ยังไม่ได้กำหนดราคากลาง</span>
+                            </p>
+                            <p id="missingRefPriceDetail" class="text-[11px] text-amber-800"></p>
+                        </div>
+                        <button type="button" onclick="StandardPricesModal.open()"
+                            class="no-print px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs transition shrink-0">
+                            จัดการราคากลาง
+                        </button>
+                    </div>
                     <!-- Detailed Ingredients Consumption Table -->
                     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-                        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
                             <h4 class="font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-2">
                                 <i class="fa-solid fa-list-check text-emerald-700"></i>
-                                สรุปปริมาณวัตถุดิบและเครื่องปรุงที่ใช้สะสมรายรายการ
+                                สรุปปริมาณวัตถุดิบและเครื่องปรุงที่ใช้สะสมรายรายการ (อ้างอิงราคากลางสำหรับใบเสนอราคา)
                             </h4>
-                            <span id="ingredientRowCountBadge" class="text-xs font-semibold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full">
-                                0 รายการ
-                            </span>
+                            <div class="flex items-center gap-2">
+                                <span id="referencePriceMonthBadge" class="text-[11px] font-semibold text-emerald-850 bg-emerald-100/80 px-2 py-0.5 rounded-full"></span>
+                                <span id="ingredientRowCountBadge" class="text-xs font-semibold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full">
+                                    0 รายการ
+                                </span>
+                            </div>
                         </div>
 
                         <div class="overflow-x-auto">
                             <table class="report-data-table w-full text-left text-xs border-collapse">
                                 <thead class="bg-slate-100/80 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
                                     <tr>
-                                        <th class="py-2.5 px-3 text-center w-12">#</th>
-                                        <th class="py-2.5 px-4">ชื่อวัตถุดิบ / เครื่องปรุง</th>
+                                        <th class="py-2.5 px-3 text-center w-10">#</th>
+                                        <th class="py-2.5 px-3">ชื่อวัตถุดิบ / เครื่องปรุง</th>
                                         <th class="py-2.5 px-3 text-center">หมวดหมู่</th>
                                         <th class="py-2.5 px-3 text-right">ปริมาณรวมที่ใช้</th>
                                         <th class="py-2.5 px-3 text-center">หน่วยนับ</th>
-                                        <th class="py-2.5 px-3 text-right">ราคาต่อหน่วย (บาท)</th>
-                                        <th class="py-2.5 px-4 text-right">รวมเป็นเงิน (บาท)</th>
-                                        <th class="py-2.5 px-3 text-right">% ของค่าใช้จ่ายรวม</th>
+                                        <th class="py-2.5 px-3 text-right">ราคากลางต่อหน่วย (บาท)</th>
+                                        <th class="py-2.5 px-3 text-right">รวมตามราคากลาง (บาท)</th>
+                                        <th class="py-2.5 px-3 text-right">รวมบันทึกจริง (บาท)</th>
+                                        <th class="py-2.5 px-3 text-right">% ของค่าใช้จ่ายจริง</th>
                                     </tr>
                                 </thead>
                                 <tbody id="ingredientStatsTableBody" class="divide-y divide-slate-100 font-medium">
                                     <tr>
-                                        <td colspan="8" class="py-8 text-center text-slate-400">
+                                        <td colspan="9" class="py-8 text-center text-slate-400">
                                             <i class="fa-solid fa-spinner fa-spin text-lg mb-2"></i>
                                             <p>กำลังคำนวณข้อมูลวัตถุดิบ...</p>
                                         </td>
@@ -965,7 +983,8 @@
                                         <td id="statTotalIngQtySum" class="py-3 px-3 text-right text-emerald-850">0</td>
                                         <td class="py-3 px-3 text-center text-slate-500">รายการ</td>
                                         <td class="py-3 px-3 text-right">—</td>
-                                        <td id="statTotalIngCostSum" class="py-3 px-4 text-right text-emerald-850 text-sm">0.00 บาท</td>
+                                        <td id="statTotalIngRefCostSum" class="py-3 px-3 text-right text-emerald-850 text-sm">0.00 บาท</td>
+                                        <td id="statTotalIngCostSum" class="py-3 px-3 text-right text-slate-700 text-sm">0.00 บาท</td>
                                         <td id="statTotalIngPercent" class="py-3 px-3 text-right text-slate-600">—</td>
                                     </tr>
                                 </tfoot>
@@ -976,14 +995,15 @@
                         <h4 class="font-bold text-sm text-emerald-850">ค่าแก๊สหุงต้ม (แยกจากวัตถุดิบ)</h4>
                         <div class="overflow-x-auto border border-slate-200 rounded-xl">
                             <table class="report-data-table w-full text-xs border-collapse">
-                                <thead class="bg-slate-100"><tr><th>#</th><th>รายการ</th><th>ประเภทค่าใช้จ่าย</th><th>ปริมาณ</th><th>หน่วย</th><th>ราคาต่อหน่วย</th><th>รวมเป็นเงิน</th><th>% ของค่าใช้จ่ายรวม</th></tr></thead>
+                                <thead class="bg-slate-100 text-slate-600 font-bold border-b border-slate-200"><tr><th class="text-center w-10">#</th><th class="text-left">รายการ</th><th class="text-left">ประเภทค่าใช้จ่าย</th><th class="text-right">ปริมาณ</th><th class="text-center">หน่วย</th><th class="text-right">ราคากลางต่อหน่วย (บาท)</th><th class="text-right">รวมตามราคากลาง (บาท)</th><th class="text-right">รวมบันทึกจริง (บาท)</th><th class="text-right">% ของค่าใช้จ่ายจริง</th></tr></thead>
                                 <tbody id="gasStatsTableBody"></tbody>
                             </table>
                         </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-emerald-50 rounded-xl p-3 text-xs">
-                            <p>ค่าวัตถุดิบ (ไม่รวมแก๊ส)<strong id="statIngredientSubtotal" class="block text-base">—</strong></p>
-                            <p>ค่าแก๊ส<strong id="statGasSubtotal" class="block text-base">—</strong></p>
-                            <p>ค่าใช้จ่ายรวม<strong id="statItemGrandTotal" class="block text-base">—</strong></p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-emerald-50 rounded-xl p-3 text-xs">
+                            <p>ยอดวัตถุดิบตามราคากลาง (ใบเสนอราคา)<strong id="statIngredientRefSubtotal" class="block text-base text-emerald-850">—</strong><span id="statIngredientRefNote" class="text-[11px] text-amber-800"></span></p>
+                            <p>ค่าวัตถุดิบบันทึกจริง (ไม่รวมแก๊ส)<strong id="statIngredientSubtotal" class="block text-base">—</strong></p>
+                            <p>ค่าแก๊ส (บันทึกจริง)<strong id="statGasSubtotal" class="block text-base">—</strong></p>
+                            <p>ค่าใช้จ่ายจริงรวม (วัตถุดิบ + แก๊ส)<strong id="statItemGrandTotal" class="block text-base">—</strong></p>
                         </div>
                         <p id="statReconciliation" class="text-xs text-slate-600"></p>
                     </section>

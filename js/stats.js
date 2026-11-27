@@ -199,24 +199,70 @@ const Stats = {
         set('statIngredientSubtotal', report ? this.money(report.totals.ingredient) : '—');
         set('statGasSubtotal', report ? this.money(report.totals.gas) : '—');
         set('statItemGrandTotal', known ? this.money(report.totals.item) : '—');
-        set('statReconciliation', report && report.totals.delta !== null ? `ยอดมื้ออาหารต่างจากยอดวัตถุดิบและแก๊ส ${this.money(report.totals.delta)} บาท` : 'ยังตรวจสอบยอดรวมไม่ได้');
+        const refSummary = report ? ReportData.summarizeRows(report.ingredientRows, report.totals.item, report.totals.unknownItemAmounts) : null;
+        set('statIngredientRefSubtotal', report ? (refSummary.referenceTotal === null ? 'ยังสรุปไม่ได้' : this.money(refSummary.referenceTotal)) : '—');
+        set('statIngredientRefNote', report?.totals.referenceIngredientIncomplete
+            ? `ยังไม่สมบูรณ์ (ขาดราคากลาง ${report.totals.missingReferenceIngredientCount} รายการ)`
+            : (report && report.totals.referenceIngredientDelta !== null && Math.abs(report.totals.referenceIngredientDelta) > 0.005
+                ? `ต่างจากยอดบันทึกจริง ${this.money(report.totals.referenceIngredientDelta)} บาท`
+                : ''));
+        const monthBadge = document.getElementById('referencePriceMonthBadge');
+        if (monthBadge) {
+            if (!report) monthBadge.textContent = '';
+            else if (report.referencePriceSource === 'monthly_master' && report.referencePriceMonth) {
+                const [y, m] = report.referencePriceMonth.split('-').map(Number);
+                const label = typeof CONFIG !== 'undefined' && CONFIG.THAI_MONTHS?.[m - 1] ? `${CONFIG.THAI_MONTHS[m - 1]} ${y + 543}` : report.referencePriceMonth;
+                monthBadge.textContent = `ราคากลาง: ${label}`;
+            } else if (report.referencePriceSource === 'default_template') {
+                monthBadge.textContent = 'ราคากลาง: ชุดเริ่มต้นระบบ';
+            } else {
+                monthBadge.textContent = 'ยังไม่พบชุดราคากลาง';
+            }
+        }
+        const alertBox = document.getElementById('missingRefPriceAlert');
+        if (alertBox) {
+            const missing = report?.totals.missingReferenceItems || [];
+            if (missing.length) {
+                alertBox.classList.remove('hidden');
+                const names = missing.slice(0, 8).map(item => `${item.name} (${item.unit})`).join(', ');
+                const more = missing.length > 8 ? ` และอีก ${missing.length - 8} รายการ` : '';
+                set('missingRefPriceTitle', `แจ้งเตือน: พบวัตถุดิบ ${missing.length} รายการที่ยังไม่มีราคากลางหรือหน่วยไม่ตรงราคากลาง`);
+                set('missingRefPriceDetail', `ยอดรวมตามราคากลางสำหรับใบเสนอราคายังไม่สมบูรณ์ กรุณากำหนดราคากลางเพิ่มเติม: ${names}${more}`);
+            } else {
+                alertBox.classList.add('hidden');
+            }
+        }
+        const reconcileParts = [];
+        if (report && report.totals.delta !== null) reconcileParts.push(`ยอดมื้ออาหารต่างจากยอดวัตถุดิบและแก๊สที่บันทึกจริง ${this.money(report.totals.delta)} บาท`);
+        else reconcileParts.push('ยังตรวจสอบยอดรวมบันทึกจริงไม่ได้');
+        if (report && report.totals.referenceIngredientIncomplete) {
+            reconcileParts.push(`ยอดวัตถุดิบตามราคากลางยังไม่สมบูรณ์ (ขาดราคากลาง ${report.totals.missingReferenceIngredientCount} รายการ)`);
+        } else if (report && report.totals.referenceIngredientDelta !== null && Math.abs(report.totals.referenceIngredientDelta) > 0.005) {
+            reconcileParts.push(`ยอดวัตถุดิบตามราคากลางต่างจากยอดบันทึกจริง ${this.money(report.totals.referenceIngredientDelta)} บาท (ยอดบันทึกจริงไม่ถูกแก้ไข)`);
+        }
+        set('statReconciliation', reconcileParts.join(' • '));
         this.renderIngredientTable();
         const gasBody = document.getElementById('gasStatsTableBody');
-        if (gasBody) gasBody.innerHTML = report?.gasRows.length ? this.rowsHTML(report.gasRows) : '<tr><td colspan="8" class="p-3 text-center text-slate-500">ไม่มีค่าแก๊สในช่วงวันที่เลือก</td></tr>';
+        if (gasBody) gasBody.innerHTML = report?.gasRows.length ? this.rowsHTML(report.gasRows) : '<tr><td colspan="9" class="p-3 text-center text-slate-500">ไม่มีค่าแก๊สในช่วงวันที่เลือก</td></tr>';
     },
     rowsHTML(rows) {
         return rows.map((row, idx) => {
-            const notes = [...row.reviewReasons];
-            if (row.priceBasis === 'weighted') notes.push('ราคาเฉลี่ยถ่วงน้ำหนัก');
-            if (row.metadataProvenance.some(p => p !== 'snapshot')) notes.push('หน่วยจากข้อมูลอ้างอิง');
+            const notes = ReportData.rowNotes(row);
+            const refPriceCell = row.referenceUnitPrice !== null
+                ? this.money(row.referenceUnitPrice)
+                : `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold text-[11px]">${escapeHtml(ReportData.referencePriceText(row))}</span>`;
+            const refTotalCell = row.referenceTotal !== null
+                ? this.money(row.referenceTotal)
+                : '<span class="text-slate-400">—</span>';
             return `<tr class="border-b border-slate-100">
                 <td class="p-2 text-center">${idx + 1}</td>
                 <td class="p-2 font-semibold">${escapeHtml(row.name)}${notes.length ? `<small class="block text-amber-800 font-normal">${escapeHtml(notes.join(' • '))}</small>` : ''}</td>
                 <td class="p-2">${escapeHtml(row.category)}</td>
                 <td class="p-2 text-right">${this.quantity(row.qty)}</td>
                 <td class="p-2 text-center">${escapeHtml(row.unit)}</td>
-                <td class="p-2 text-right">${this.money(row.unitPrice)}</td>
-                <td class="p-2 text-right font-semibold">${this.money(row.total)}</td>
+                <td class="p-2 text-right">${refPriceCell}</td>
+                <td class="p-2 text-right font-semibold text-emerald-850">${refTotalCell}</td>
+                <td class="p-2 text-right text-slate-700">${this.money(row.recordedTotal ?? row.total)}</td>
                 <td class="p-2 text-right">${row.share === null ? '—' : (row.share * 100).toFixed(1) + '%'}</td>
             </tr>`;
         }).join('');
@@ -226,14 +272,26 @@ const Stats = {
         if (!body) return;
         const keyword = document.getElementById('statsIngredientSearch')?.value || '';
         const rows = this.snapshot ? ReportData.selectIngredientRows(this.snapshot, this.activeIngredientCat, keyword) : [];
-        body.innerHTML = rows.length ? this.rowsHTML(rows) : '<tr><td colspan="8" class="p-6 text-center text-slate-500">ไม่มีรายการวัตถุดิบที่ตรงกับช่วงวันที่หรือคำค้น</td></tr>';
+        body.innerHTML = rows.length ? this.rowsHTML(rows) : '<tr><td colspan="9" class="p-6 text-center text-slate-500">ไม่มีรายการวัตถุดิบที่ตรงกับช่วงวันที่หรือคำค้น</td></tr>';
         const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+        const summary = ReportData.summarizeRows(rows, this.snapshot?.totals.item || 0, this.snapshot?.totals.unknownItemAmounts || 0);
         set('ingredientRowCountBadge', `${rows.length} รายการ`);
         set('statTotalIngQtySum', rows.length.toLocaleString('th-TH'));
-        set('statTotalIngCostSum', rows.some(row => row.total === null) ? 'ยังสรุปไม่ได้' : `${this.money(rows.reduce((sum, row) => sum + row.total, 0))} บาท`);
-        set('statTotalIngPercent', this.snapshot?.totals.item > 0 && !this.snapshot.totals.unknownItemAmounts ? `${(rows.reduce((sum, row) => sum + (row.total || 0), 0) / this.snapshot.totals.item * 100).toFixed(1)}%` : '—');
+        const refFooter = document.getElementById('statTotalIngRefCostSum');
+        if (refFooter) {
+            if (summary.count === 0) {
+                refFooter.textContent = '0.00 บาท';
+            } else if (summary.referenceComplete) {
+                refFooter.textContent = `${this.money(summary.referenceTotal)} บาท`;
+            } else {
+                const knownText = summary.referenceTotal === null ? 'ยังสรุปไม่ได้' : `${this.money(summary.referenceTotal)} บาท`;
+                refFooter.innerHTML = `${escapeHtml(knownText)}<small class="block text-[10px] text-amber-800 font-normal">ยังไม่ครบ (ขาด ${summary.missingReferenceCount} รายการ)</small>`;
+            }
+        }
+        set('statTotalIngCostSum', !summary.recordedComplete ? 'ยังสรุปไม่ได้' : `${this.money(summary.recordedTotal)} บาท`);
+        set('statTotalIngPercent', summary.share === null ? '—' : `${(summary.share * 100).toFixed(1)}%`);
         const category = CategoryPolicy.groups.find(g => g.id === this.activeIngredientCat)?.name || 'ทุกหมวดวัตถุดิบ';
-        set('reportFilterLabel', `ตารางนี้: ${category}${keyword ? ` • ค้นหา "${keyword}"` : ''} • % เทียบค่าใช้จ่ายทุกหมวดรวมแก๊สในช่วงเดียวกัน`);
+        set('reportFilterLabel', `ตารางนี้: ${category}${keyword ? ` • ค้นหา "${keyword}"` : ''} • ราคากลางสำหรับใบเสนอราคาแยกจากยอดบันทึกจริง • % เทียบค่าใช้จ่ายจริงทุกหมวดรวมแก๊ส`);
     },
     async exportToExcel() {
         if (!this.ready() || this.exporting) { UI.showToast('กรุณารอให้ข้อมูลครบและตรวจสอบยอดก่อนดาวน์โหลด', 'warning'); return; }

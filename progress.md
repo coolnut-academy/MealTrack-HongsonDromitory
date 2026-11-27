@@ -1,10 +1,10 @@
-﻿# MealTrack: Progress
+# MealTrack: Progress
 
-อัปเดตวันที่ 26 พฤศจิกายน 2026 (Asia/Bangkok), Mode: `IMPLEMENT`
-ผู้ใช้สั่ง “ลงมือเลย เอาตามแนะนำ” อนุมัติการพัฒนาและ D01–D06 แล้ว
-พัฒนาทั้ง 6 REQ ใน working tree พร้อมทดสอบในเครื่อง
+อัปเดตวันที่ 27 พฤศจิกายน 2026 (Asia/Bangkok), Mode: `IMPLEMENT` (Incremental Update REQ-007)
+ดำเนินการปรับปรุง REQ-007 (ราคากลางต่อหน่วยในรายงานสรุปวัตถุดิบและ Excel/PDF สำหรับใบเสนอราคา)
+พัฒนาเสร็จสิ้นและทดสอบในเครื่องครอบคลุมทั้ง REQ-001–REQ-007
 ยังไม่ commit, push, deploy หรือ migrate production
-Baseline: `main` @ `57fba445e04d337dd2c6106bd1ba94663eef1e12`
+Baseline ก่อน REQ-007: `main` @ `658b00c`
 
 ## 1. สถานะปัจจุบัน
 
@@ -17,36 +17,43 @@ Baseline: `main` @ `57fba445e04d337dd2c6106bd1ba94663eef1e12`
 | T04 | canonical report/range/cache/reconciliation | TESTED | PASS |
 | T05 | ราคาต่อหน่วย/UI/PDF/print | TESTED | PASS |
 | T06 | native styled XLSX/failure/security checks | TESTED | PASS |
+| T09 | REQ-007: ราคากลางต่อหน่วย/ยอดใบเสนอราคา/UI/Excel/PDF | TESTED | PASS |
 | T07 | integration และ device/UAT ทั้งหมด | BLOCKED | BLOCKED |
 | T08 | release/staging restore/rollback จริง | BLOCKED | BLOCKED |
 
-TESTED/PASS ของ T00–T06 หมายถึงขอบเขต local automation ตาม
+TESTED/PASS ของ T00–T06 และ T09 หมายถึงขอบเขต local automation ตาม
 [ผลพัฒนาและ acceptance matrix](docs/IMPLEMENTATION_RESULTS.md)
 ไม่ใช่ VERIFIED บนระบบจริง และไม่ปิด acceptance ที่ต้องตรวจ staging/อุปกรณ์จริง
 T07/T08 ทำ local integration และ runbook แล้ว
-ส่วนที่ BLOCKED คือไม่มี staging snapshot/access และอุปกรณ์จริงใน session นี้
+ส่วนที่ BLOCKED คือไม่มี staging snapshot/access, Microsoft Excel desktop และ iPad จริงใน session นี้
 รายละเอียด objective/files/steps/tests/rollback ของ task อยู่ใน
 [Implementation plan](implement_plan.md)
 
-## 2. สิ่งที่ตรวจจริง
+## 2. สิ่งที่ตรวจจริง (อัปเดตรอบ REQ-007 วันที่ 27 พ.ย. 2026)
 
-- Node `npm test`: 34 PASS, 0 FAIL รวม GAS fake sheets/locks/restore
-- Browser `npm run test:browser`: 26 PASS ทั้ง Chromium และ WebKit
-- ทดสอบกดปุ่ม บันทึก/ล้มเหลว/อ่านกลับ browser context ใหม่ผ่าน API จำลอง
-- ตรวจ Excel ที่ดาวน์โหลดจริงด้วย openpyxl และ ZIP/XML อิสระจาก writer
-- สร้าง 10,000 แถว: 783ms, 335613 bytes ในรอบล่าสุด ไม่ใช่ SLA
-- PDF สรุป A4 แนวนอน 4 หน้า หัวตารางซ้ำ ตรวจภาพหน้าแรก/ท้ายแล้ว
-- ตรวจ viewport 390/820/1440px และ timezone ปีใหม่ไทยจากเครื่อง New York
-- บล็อกการเรียก production ทั้งหมด: productionRequestsSent = 0
-- Syntax 17 JS/GAS: PASS; Markdown 14 ไฟล์: 0 issues โดยไม่ปิดกฎ
-- Relative Markdown links และ git diff --check: PASS
-- Root dependency audit: 0; vendor มี moderate advisory ตาม Dependencies
+- Syntax check 17 ไฟล์ (`js/*.js` + `gas/*.gs`): PASS
+- Node `npm test` (`tests/gas.test.cjs`, `tests/regressions.test.cjs`, `tests/report.test.cjs`, `tests/excel.test.cjs`): **46 PASS, 0 FAIL**
+  - รวม unit tests สำหรับ TC-001–TC-009, fail-closed standard price load, `ingredient_id` priority, multi-month catalog resolution
+  - รวม Excel OOXML integration tests ด้วย ExcelJS + independent ZIP/XML parser และทดสอบสร้างไฟล์ **10,000 แถว** (พร้อม 10,000 รายการใน master ใช้เวลา 2.19 วินาที หลังทำ O(1) index)
+- Real Headless Google Chrome E2E QA (CDP + mock GAS, `productionRequestsSent = 0`, `pageErrors = 0`): **10/10 PASS**
+  - ทดสอบ TC-001–TC-013 บนหน้าเว็บจริง: ปรับราคากลางหมูแดง 180 → 190 ผ่าน `StandardPricesModal`, ตรวจคอลัมน์ `ราคากลางต่อหน่วย (บาท)` / `รวมตามราคากลาง (บาท)` / `รวมบันทึกจริง (บาท)`, ตรวจการกรองหมวดหมู่/ค้นหา/ช่วงวันที่, ตรวจ reload ล้าง stale `localStorage` cache, ตรวจไม่แก้ไขยอดบันทึกจริงย้อนหลัง
+  - ทดสอบดาวน์โหลด `.xlsx` จริงใน Chrome (`MealTrack_Ingredients_2026-11.xlsx`, 15,211 bytes) และตรวจ ZIP/XML ตรงกับ Web UI
+  - ทดสอบพิมพ์ A4 แนวนอนจริงด้วย Chrome `Page.printToPDF` (`841.92 × 594.96 pt`, 2 หน้า หัวตารางซ้ำ 9 คอลัมน์ไม่ล้นขอบ) และตรวจภาพเรนเดอร์จริงทุกหน้า
+  - ทดสอบ Responsive viewports `1440×1000`, `820×1180`, `390×844` พร้อมตรวจภาพหน้าจอจริง (ไม่ล้นแนวนอน)
+  - ทดสอบ Regression (TC-013): BudgetSettings, FavoriteMenus auto-save, MealModal, DailyExport PDF draft preview
+- ข้อจำกัดสภาพแวดล้อมรอบนี้: ไม่มี Python/Playwright ใน PATH จึงไม่ได้รัน `tests/browser_qa.py` (อัปเดตสคริปต์ให้ตรงกับ REQ-007 แล้ว) และไม่มี `markdownlint-cli2` ใน `node_modules` รวมถึงยังไม่ได้ทดสอบบน GAS staging, Microsoft Excel desktop และ iPad Safari จริง
 
-คำสั่งและขอบเขตตรวจอยู่ใน [README](README.md)
-Artifacts สร้างซ้ำได้ใน test-results/ ซึ่งไม่เก็บเข้า Git
-ยังไม่ได้ใช้ GAS/Sheets staging, Excel desktop, iPad หรือเครื่องพิมพ์จริง
+## 3. Root Cause และสิ่งเปลี่ยนแปลงใน REQ-007
 
-## 3. สิ่งที่เปลี่ยนจากแผน
+- **Root Cause**: `ReportData.buildReportSnapshot` (`js/reportData.js`) คำนวณ `row.unitPrice = row.total / row.qty` (ราคาเฉลี่ยย้อนหลังจากยอดที่บันทึกจริง) และใช้ `StandardPrices` (`masters`) เฉพาะหา fallback unit/category เท่านั้น ทำให้ราคาต่อหน่วยในตารางรายงานและ Excel ไม่ตรงกับราคากลางที่กำหนดไว้
+- **Business Logic ที่เปลี่ยน**:
+  - แยก 4 ค่าทางการเงินชัดเจนบนทุกแถวใน `ReportData`: `referenceUnitPrice` (ราคากลางต่อหน่วยจาก `StandardPrices`), `referenceTotal` (`qty × referenceUnitPrice`), `recordedTotal` (`total`, ยอดบันทึกจริงที่ไม่ถูกแก้ย้อนหลัง), และ `historicalUnitPrice` (`unitPrice`, ราคาอดีตเพื่ออธิบายความต่าง)
+  - จับคู่ด้วย `ingredient_id` ก่อนแล้วจึงชื่อที่ normalize + หน่วยนับที่ตรงกัน (`O(1)` index); หากไม่มีราคากลางแสดง `ยังไม่กำหนดราคากลาง`, หากหน่วยไม่ตรงแสดง `หน่วยไม่ตรงราคากลาง` โดยไม่ใช้ `0` และไม่เฉลี่ยแทน พร้อมแจ้งเตือนว่ายอดเสนอราคายังไม่สมบูรณ์
+  - `ReportData.loadRange` ดึง `API.getStandardPrices` สดทุกครั้ง (ไม่อ่านราคาเก่าจาก `localStorage`) และ fail-closed เมื่อโหลดราคากลางไม่สำเร็จ
+  - Web UI, PDF (A4 landscape) และ Excel (`.xlsx`) ใช้ shared helpers จาก `ReportData` (`buildReportSnapshot`, `referencePriceText`, `rowNotes`, `summarizeRows`) ชุดเดียวกัน
+- **ไฟล์หลักที่แก้ไข**: `js/reportData.js`, `js/stats.js`, `js/excelExport.js`, `js/standardPrices.js`, `js/mealModal.js`, `index.html`, `css/styles.css`, `tests/report.test.cjs`, `tests/excel.test.cjs`, `tests/browser_qa.py` (ไม่เปลี่ยน GAS API contract)
+
+## 4. สิ่งที่เปลี่ยนจากแผนเดิม (REQ-001–006)
 
 ใช้คำแนะนำ D01–D06: งบต่อวันแบบ effective date, count เป็นการบันทึกสูตร,
 ไข่ตามหมวดเดิมและรายการกำกวมให้ตรวจ, ราคาใหม่ไม่ทับประวัติ,
@@ -59,7 +66,7 @@ StandardPrices เก็บ stored bucket labels เดิมพร้อม opt
 เพื่อป้องกัน frontend เก่าเติม defaults ซ้ำเมื่อชื่อหมวดเปลี่ยน
 ไม่ physical migrate ประวัติ และไม่เรียก backfill อัตโนมัติ
 
-## 4. เอกสารส่งมอบ
+## 5. เอกสารส่งมอบ
 
 - [คู่มือ Admin ภาษาง่าย](USER_GUIDE.md)
 - [Implementation results/acceptance matrix](docs/IMPLEMENTATION_RESULTS.md)
@@ -73,7 +80,7 @@ StandardPrices เก็บ stored bucket labels เดิมพร้อม opt
 - [Test plan](docs/TEST_PLAN.md)
 - [Implementation plan](implement_plan.md)
 
-## 5. ประวัติงานและขั้นถัดไป
+## 6. ประวัติงานและขั้นถัดไป
 
 รอบ PLAN_ONLY อ่าน prompt และ source จริง จัดทำเอกสาร 8 ไฟล์โดยไม่แก้แอป
 รอบแก้ Problems จัดรูปแบบ Markdown ทั้ง 11 ไฟล์ จาก 377 diagnostics เหลือ 0

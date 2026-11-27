@@ -18,6 +18,7 @@ Baseline: `57fba445e04d337dd2c6106bd1ba94663eef1e12`
 | 004 | ราคาต่อหน่วยจริง/เฉลี่ยถ่วงน้ำหนักตามช่วง | ReportData/Stats |
 | 005 | ดาวน์โหลด .xlsx จริงพร้อมรูปแบบและ A4 | ExcelExport/ExcelJS |
 | 006 | รวมรายงานจากข้อมูลยืนยันชุดเดียวกัน | ReportData/Stats/DailyExport |
+| 007 | ราคากลางต่อหน่วยและยอดตามราคากลางสำหรับใบเสนอราคา แยกจากยอดบันทึกจริง | ReportData/Stats/ExcelExport/StandardPrices |
 
 งบใช้ effective date และ revision; วันที่ก่อนเริ่มใช้ยังใช้อัตราเดิม
 รวมงบตามวันที่มีบันทึกอาหารตาม scope เดิม ไม่ขยายเป็นทุกวันในปฏิทิน
@@ -139,4 +140,36 @@ BudgetSettings เพิ่ม sheet เฉพาะเมื่อบันท�
 ไม่ใช่สถานะ VERIFIED ทั้งระบบ
 ขั้นตอนที่ทำต่อได้โดยผู้ดูแลอยู่ใน [Release guide](RELEASE_GUIDE.md)
 ข้อจำกัด dependency อยู่ใน [Dependencies](DEPENDENCIES.md)
+## 5. ผลการปรับปรุง REQ-007 (วันที่ 27 พฤศจิกายน 2026)
+
+### Root Cause และ Business Logic
+
+- เดิม `ReportData.buildReportSnapshot` ใช้ `row.total / row.qty` (ราคาเฉลี่ยย้อนหลัง) เป็น `unitPrice` โดยไม่ได้ดึง `item.price` จาก `StandardPrices` มาคำนวณราคาสำหรับใบเสนอราคา
+- ปรับปรุงให้ `ReportData` ใช้ `StandardPrices` เป็น Single Source of Truth สำหรับ `referenceUnitPrice` และ `referenceTotal = qty × referenceUnitPrice` (จับคู่ด้วย `ingredient_id`/ชื่อ+หน่วย พร้อมดัชนี O(1)) โดยคง `recordedTotal` (`total`) และ `historicalUnitPrice` (`unitPrice`) แยกไว้อย่างชัดเจนและไม่แก้ประวัติค่าใช้จ่าย
+- ปรับตารางรายงานสรุปวัตถุดิบและค่าแก๊สใน `index.html`, `js/stats.js`, `css/styles.css` และ `js/excelExport.js` เป็น 9 คอลัมน์ (`#`, `ชื่อวัตถุดิบ`, `หมวดหมู่`, `ปริมาณรวมที่ใช้`, `หน่วยนับ`, **`ราคากลางต่อหน่วย (บาท)`**, **`รวมตามราคากลาง (บาท)`**, **`รวมบันทึกจริง (บาท)`**, `% ของค่าใช้จ่ายจริง`) พร้อมแถบแจ้งเตือนเมื่อมีรายการขาดราคากลางหรือหน่วยไม่ตรง
+
+### หลักฐานการทดสอบ REQ-007
+
+| Test ID | Scope | Status | Evidence |
+| --- | --- | --- | --- |
+| TC-001 | ราคากลางหมูแดง 180 บาท แสดง 180.00 บาท | PASS | `tests/report.test.cjs` + Chrome E2E |
+| TC-002 | เปลี่ยนราคากลาง 180 → 190 บาท รายงานแสดง 190.00 บาท | PASS | `tests/report.test.cjs` + `tests/excel.test.cjs` + Chrome E2E |
+| TC-003 | ยอดตามราคากลางคำนวณถูก (หมูแดง 21,690, หมูบด 18,000, ไก่สับ 10,165, ข้าวสาร 30,840) | PASS | `tests/report.test.cjs` + `tests/excel.test.cjs` + Chrome E2E |
+| TC-004 | ราคากลางต่างจากราคาซื้อจริง ไม่แก้ไขยอดค่าใช้จ่ายในอดีต | PASS | `tests/report.test.cjs` + `tests/excel.test.cjs` + Chrome E2E |
+| TC-005 | หลายราคาในอดีตไม่ถูกนำมาเฉลี่ยแทนราคากลาง | PASS | `tests/report.test.cjs` + Chrome E2E |
+| TC-006 | Web UI, Excel (`.xlsx`) และ PDF (A4) แสดงราคาและยอดตรงกัน | PASS | `tests/excel.test.cjs` + Chrome E2E + ตรวจภาพ PDF จริง |
+| TC-007 | หลัง Refresh ไม่แสดงราคากลางเก่าจาก `localStorage` | PASS | `tests/report.test.cjs` + Chrome reload test |
+| TC-008 | ขาดราคากลางแสดง `ยังไม่กำหนดราคากลาง` ไม่ใช่ 0 + แจ้งเตือนยอดไม่สมบูรณ์ | PASS | `tests/report.test.cjs` + `tests/excel.test.cjs` + Chrome E2E |
+| TC-009 | หน่วยนับต่างกันแสดง `หน่วยไม่ตรงราคากลาง` ไม่คูณผิดหน่วย | PASS | `tests/report.test.cjs` + `tests/excel.test.cjs` + Chrome E2E |
+| TC-010 | กรองหมวดหมู่ ค้นหา และเลือกช่วงวันที่ทำงานปกติ | PASS | Chrome E2E |
+| TC-011 | Excel `.xlsx` คงรูปแบบ มี Numeric Cells จริง + 10,000 แถว | BLOCKED (partial PASS) | Node ExcelJS + ZIP/XML + Chrome download ผ่าน; รอเปิดบน Excel desktop/iPad จริง |
+| TC-012 | PDF A4 แนวนอน 9 คอลัมน์ไม่ล้นขอบ หัวตารางซ้ำ | PASS | Chrome `Page.printToPDF` (`841.92×594.96pt`) + ตรวจภาพหน้า 1–2 |
+| TC-013 | Regression REQ-001–006 (Budget/Favorites/Categories/Daily PDF/GAS) | PASS (local) | `npm test` (46/46 PASS) + Chrome E2E (10/10 PASS); รอ staging/UAT จริง |
+
+### ข้อจำกัดและความเสี่ยงที่ยังเหลือ
+
+- ยังไม่ได้ทดสอบบน GAS/Google Sheets staging จริง, Microsoft Excel desktop และ iPad Safari จริงใน session นี้
+- หากช่วงรายงานข้ามหลายเดือนที่มีราคากลางต่างกัน ระบบใช้ราคากลางของเดือนล่าสุดที่บันทึกในช่วงนั้นพร้อมระบุหมายเหตุ (ไม่ได้แยกราคาคนละบรรทัดต่อเดือน)
+- หาก `StandardPrices` ยังไม่มีแถวที่บันทึกบนเซิร์ฟเวอร์ในทุกเดือนของช่วงที่เลือก ระบบจะอ้างอิงชุด `DEFAULT_STANDARD_PRICES` พร้อมระบุข้อความแจ้งเตือนให้ทราบ
+
 Admin อ่าน [คู่มือภาษาง่าย](../USER_GUIDE.md)

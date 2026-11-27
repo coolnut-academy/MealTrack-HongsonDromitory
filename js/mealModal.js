@@ -217,7 +217,10 @@ const MealModal = {
         const item = JSON.parse(decodeURIComponent(encoded));
         if (!this.activeRecord.items[idx]) return;
         const group = CategoryPolicy.classify(item.name, item.category, item.category_id);
-        Object.assign(this.activeRecord.items[idx], { unit: item.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 });
+        const patch = { unit: item.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 };
+        const id = item.ingredient_id ?? item.id;
+        if (id != null && String(id).trim()) patch.ingredient_id = String(id).trim();
+        Object.assign(this.activeRecord.items[idx], patch);
         this.selectAutocompleteItem(idx, item.name, item.price);
     },
 
@@ -398,7 +401,10 @@ const MealModal = {
                 const match = StandardPrices.searchItems(it.item, year, month).find(item => CategoryPolicy.normalize(item.name) === CategoryPolicy.normalize(it.item));
                 if (match) {
                     const group = CategoryPolicy.classify(match.name, match.category, match.category_id);
-                    Object.assign(it, { unit: match.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 });
+                    const patch = { unit: match.unit, category_id: group.id, expense_kind: group.id === 'cooking_gas' ? 'cooking_gas' : null, metadata_version: 1 };
+                    const id = match.ingredient_id ?? match.id;
+                    if (id != null && String(id).trim()) patch.ingredient_id = String(id).trim();
+                    Object.assign(it, patch);
                 }
             }
         });

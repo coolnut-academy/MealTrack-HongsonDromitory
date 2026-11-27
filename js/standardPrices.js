@@ -345,6 +345,7 @@ const StandardPricesModal = {
             await StandardPrices.saveForMonth(this.currentYear, this.currentMonth, data);
             this.render();
             UI.showToast(message, 'success');
+            if (typeof Stats !== 'undefined' && Stats.isOpen) Stats.refresh();
             return true;
         } catch (err) { UI.showToast(err.message, 'error'); this.render(); return false; }
         finally { this.busy(false); }
@@ -505,7 +506,7 @@ const StandardPricesModal = {
                 if (!val.trim()) { UI.showToast('ชื่อและหน่วยต้องไม่ว่าง', 'warning'); this.render(); return; }
                 stdData.categories[catIdx].items[itemIdx][field] = val.trim();
             }
-            await this.persist(stdData, 'บันทึกราคากลางแล้ว ใช้กับมื้อใหม่ ไม่เปลี่ยนมื้อที่บันทึกไว้');
+            await this.persist(stdData, 'บันทึกราคากลางแล้ว (ใช้กับมื้อใหม่และคอลัมน์ราคากลางในรายงาน ไม่เปลี่ยนยอดมื้อที่บันทึกไว้)');
         }
     },
 

@@ -17,9 +17,9 @@ import warnings
 from urllib.parse import urlparse
 
 from openpyxl import load_workbook
-from pypdf import PdfReader
-import pymupdf as fitz
-from playwright.sync_api import sync_playwright, expect
+from pypdf import PdfReader  # pyrefly: ignore[missing-import]
+import pymupdf as fitz  # pyrefly: ignore[missing-import]
+from playwright.sync_api import sync_playwright, expect  # pyrefly: ignore[missing-import]
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -153,27 +153,38 @@ def inspect_workbook(path, snapshot):
         workbook = load_workbook(path, data_only=False)
     assert workbook.sheetnames == ["สรุปวัตถุดิบ", "รายการมื้ออาหาร", "สรุปค่าใช้จ่าย", "รายละเอียดค่าแก๊ส"]
     ws = workbook["สรุปวัตถุดิบ"]
-    assert ws["F5"].value == "ราคาต่อหน่วย (บาท)"
     assert ws["E5"].value == "หน่วยนับ"
-    assert ws["G5"].value == "รวมเป็นเงิน (บาท)"
+    assert ws["F5"].value == "ราคากลางต่อหน่วย (บาท)"
+    assert ws["G5"].value == "รวมตามราคากลาง (บาท)"
+    assert ws["H5"].value == "รวมบันทึกจริง (บาท)"
+    assert ws["I5"].value == "% ของค่าใช้จ่ายจริงทั้งหมด"
     for i, row in enumerate(snapshot["ingredientRows"], 6):
         assert ws.cell(i, 2).value == row["name"].replace("\x01", "")
-        for col, key in [(4, "qty"), (6, "unitPrice"), (7, "total"), (8, "share")]:
+        if row["referenceUnitPrice"] is not None:
+            actual_ref = ws.cell(i, 6).value
+            assert abs(actual_ref - row["referenceUnitPrice"]) < 1e-10, (i, "referenceUnitPrice", actual_ref, row["referenceUnitPrice"])
+            assert ws.cell(i, 6).data_type == "n"
+        else:
+            assert isinstance(ws.cell(i, 6).value, str) and "ราคากลาง" in ws.cell(i, 6).value
+            assert ws.cell(i, 6).data_type == "s"
+        for col, key in [(4, "qty"), (7, "referenceTotal"), (8, "recordedTotal"), (9, "share")]:
             expected = row[key]
             actual = ws.cell(i, col).value
             assert actual == expected or expected is not None and abs(actual - expected) < 1e-10, (i, key, actual, expected)
             if expected is not None:
                 assert ws.cell(i, col).data_type == "n"
     assert ws.freeze_panes == "A6"
-    assert ws.auto_filter.ref == f"A5:H{5 + len(snapshot['ingredientRows'])}"
+    assert ws.auto_filter.ref == f"A5:I{5 + len(snapshot['ingredientRows'])}"
     assert ws.page_setup.paperSize == 9
     assert ws.page_setup.orientation == "landscape"
     assert ws.page_setup.fitToWidth == 1 and ws.page_setup.fitToHeight == 0
     assert ws.print_title_rows == "$5:$5"
     assert ws.print_area
     assert ws["A5"].fill.fgColor.rgb == "FF0F4C3A"
+    assert ws["F6"].number_format == "#,##0.00"
     assert ws["G6"].number_format == "#,##0.00"
-    assert ws["H6"].number_format == "0.0%"
+    assert ws["H6"].number_format == "#,##0.00"
+    assert ws["I6"].number_format == "0.0%"
     assert ws["A6"].border.bottom.style == "thin"
     assert all(not sheet.protection.sheet for sheet in workbook)
     assert all(cell.data_type != "f" for sheet in workbook for row in sheet for cell in row)
@@ -181,7 +192,11 @@ def inspect_workbook(path, snapshot):
     assert workbook["รายการมื้ออาหาร"]["C6"].value.startswith("=HYPERLINK")
     assert workbook["รายการมื้ออาหาร"]["C6"].data_type == "s"
     assert workbook["สรุปค่าใช้จ่าย"]["B9"].value == snapshot["totals"]["gas"]
+    assert workbook["สรุปค่าใช้จ่าย"]["B13"].value == snapshot["totals"]["referenceIngredient"]
+    assert workbook["สรุปค่าใช้จ่าย"]["B17"].value == snapshot["totals"]["missingReferenceCount"]
+    assert workbook["รายละเอียดค่าแก๊ส"]["F6"].value == 650
     assert workbook["รายละเอียดค่าแก๊ส"]["G6"].value == 650
+    assert workbook["รายละเอียดค่าแก๊ส"]["H6"].value == 650
     with zipfile.ZipFile(path) as archive:
         assert "[Content_Types].xml" in archive.namelist()
         assert b"_xlnm.Print_Titles" in archive.read("xl/workbook.xml")
@@ -334,9 +349,16 @@ with sync_playwright() as playwright:
     snapshot = page.evaluate("Stats.snapshot")
     assert snapshot["totals"]["budget"] == 11780
     rice = next(row for row in snapshot["rows"] if row["name"] == "ข้าวสาร")
+    # Historical average is preserved (46) while reference unit price uses StandardPrices (99 -> 495)
     assert (rice["qty"], rice["total"], rice["unitPrice"]) == (5, 230, 46)
+    assert (rice["referenceUnitPrice"], rice["referenceTotal"], rice["recordedTotal"]) == (99, 495, 230)
+    pork = next(row for row in snapshot["rows"] if row["name"] == "หมูแดง")
+    assert (pork["referenceUnitPrice"], pork["referenceTotal"], pork["recordedTotal"]) == (165, 19882.5, 21690)
     assert snapshot["totals"]["gas"] == 650
-    assert page.evaluate("document.querySelectorAll('#ingredientStatsTableBody tr')[0].cells.length") == 8
+    assert snapshot["totals"]["missingReferenceIngredientCount"] == 5
+    expect(page.locator("#missingRefPriceAlert")).to_be_visible()
+    expect(page.locator("#ingredientStatsTableBody")).to_contain_text("ยังไม่กำหนดราคากลาง")
+    assert page.evaluate("document.querySelectorAll('#ingredientStatsTableBody tr')[0].cells.length") == 9
     assert page.evaluate("document.querySelectorAll('#gasStatsTableBody tr').length") == 1
     assert page.evaluate("document.getElementById('statChickenKg').textContent") == "0"
     page.locator("#ing-cat-meat").click()
@@ -345,9 +367,122 @@ with sync_playwright() as playwright:
     assert page.locator("#statTotalIngPercent").inner_text() != "100%"
     page.locator("#statsIngredientSearch").fill("ไม่มีชื่อนี้")
     expect(page.locator("#statTotalIngCostSum")).to_have_text("0.00 บาท")
+    expect(page.locator("#statTotalIngRefCostSum")).to_have_text("0.00 บาท")
     page.locator("#statsIngredientSearch").fill("")
     page.locator("#ing-cat-all").click()
-    passed("CAT-01/03 PRICE-02/04 REP-01 UI: canonical values, gas, category and empty footer")
+    passed("CAT-01/03 PRICE-02/04 REP-01 REQ-007 UI: canonical values, reference prices, missing price alert, gas, category and empty footer")
+
+    # REQ-007 TC-001, TC-002, TC-003, TC-004, TC-005, TC-006, TC-007, TC-009 E2E workflow
+    req7_backup_prices = copy.deepcopy(cloud.prices)
+    req7_backup_meals = copy.deepcopy(cloud.meals)
+    cloud.prices = {"categories": [
+        {"name": "อาหารสด", "items": [
+            {"name": "หมูแดง", "unit": "กิโลกรัม", "price": 180},
+            {"name": "หมูบด", "unit": "กิโลกรัม", "price": 180},
+            {"name": "ไก่สับ", "unit": "กิโลกรัม", "price": 95}
+        ]},
+        {"name": "อาหารแห้ง/เครื่องปรุง", "items": [
+            {"name": "ข้าวสาร", "unit": "กิโลกรัม", "price": 40}
+        ]},
+        {"name": "ผักสดและผลไม้", "items": []},
+        {"name": "แก๊สหุงต้ม", "items": [{"name": "แก๊สหุงต้ม", "unit": "ถัง", "price": 650}]}
+    ]}
+    cloud.meals = {
+        ("2026-11-23", "มื้อเช้า"): fixture_record("2026-11-23", [
+            {"item": "หมูแดง", "qty": 120.5, "price": 165, "total": 19882.5, "unit": "กิโลกรัม"},
+            {"item": "หมูบด", "qty": 100, "price": 165, "total": 16500, "unit": "กิโลกรัม"},
+            {"item": "ไก่สับ", "qty": 107, "price": 90, "total": 9630, "unit": "กิโลกรัม"},
+            {"item": "ข้าวสาร", "qty": 500, "price": 38, "total": 19000, "unit": "กิโลกรัม"}
+        ]),
+        ("2026-11-24", "มื้อเช้า"): fixture_record("2026-11-24", [
+            {"item": "ข้าวสาร", "qty": 271, "price": 42, "total": 11382, "unit": "kg"},
+            {"item": "หมูแดง", "qty": 2, "price": 90, "total": 180, "unit": "แพ็ค"},
+            {"item": "ซอสพิเศษ", "qty": 3, "price": 50, "total": 150, "unit": "ขวด"}
+        ])
+    }
+    # Put stale price (150) in localStorage to verify TC-007 refresh ignores stale cache
+    page.evaluate("localStorage.setItem('std_prices_2026_11', JSON.stringify({categories:[{name:'อาหารสด',items:[{name:'หมูแดง',unit:'กิโลกรัม',price:150}]}]}))")
+    page.evaluate("Stats.refresh()")
+    expect(page.locator("#statsExcelButton")).to_be_enabled()
+    req7_snap = page.evaluate("Stats.snapshot")
+    pork_kg = next(r for r in req7_snap["ingredientRows"] if r["name"] == "หมูแดง" and r["unit"] == "กิโลกรัม")
+    pork_pack = next(r for r in req7_snap["ingredientRows"] if r["name"] == "หมูแดง" and r["unit"] == "แพ็ค")
+    minced = next(r for r in req7_snap["ingredientRows"] if r["name"] == "หมูบด")
+    chicken = next(r for r in req7_snap["ingredientRows"] if r["name"] == "ไก่สับ")
+    rice_req7 = next(r for r in req7_snap["ingredientRows"] if r["name"] == "ข้าวสาร")
+    sauce = next(r for r in req7_snap["ingredientRows"] if r["name"] == "ซอสพิเศษ")
+    assert (pork_kg["referenceUnitPrice"], pork_kg["referenceTotal"], pork_kg["recordedTotal"]) == (180, 21690, 19882.5)
+    assert (minced["referenceUnitPrice"], minced["referenceTotal"]) == (180, 18000)
+    assert (chicken["referenceUnitPrice"], chicken["referenceTotal"]) == (95, 10165)
+    assert (rice_req7["qty"], rice_req7["referenceUnitPrice"], rice_req7["referenceTotal"], rice_req7["recordedTotal"]) == (771, 40, 30840, 30382)
+    assert pork_pack["referenceUnitPrice"] is None and pork_pack["referencePriceStatus"] == "unit_mismatch"
+    assert sauce["referenceUnitPrice"] is None and sauce["referencePriceStatus"] == "missing"
+    assert req7_snap["totals"]["referenceIngredient"] == 80695
+    assert req7_snap["totals"]["ingredient"] == 76724.5
+    expect(page.locator("#ingredientStatsTableBody")).to_contain_text("180.00")
+    expect(page.locator("#ingredientStatsTableBody")).to_contain_text("21,690.00")
+    expect(page.locator("#ingredientStatsTableBody")).to_contain_text("หน่วยไม่ตรงราคากลาง")
+    expect(page.locator("#ingredientStatsTableBody")).to_contain_text("ยังไม่กำหนดราคากลาง")
+    expect(page.locator("#missingRefPriceAlert")).to_be_visible()
+
+    # TC-002: Admin updates หมูแดง from 180 -> 190 via StandardPricesModal, then report updates to 190 while recordedTotal stays 19,882.50
+    page.evaluate("Stats.closeModal()")
+    page.get_by_role("button", name="ราคากลาง", exact=True).click()
+    page.wait_for_function("StandardPricesModal.ready && !StandardPricesModal.saving")
+    page.evaluate("""async () => {
+        const data = StandardPrices.getForMonth(2026, 11);
+        const cat = data.categories.findIndex(c => c.id === 'meat');
+        const item = data.categories[cat].items.findIndex(i => i.name === 'หมูแดง');
+        await StandardPricesModal.updateItem(cat, item, 'price', '190');
+    }""")
+    page.evaluate("StandardPricesModal.close()")
+    page.get_by_role("button", name="สรุปวัตถุดิบ", exact=True).click()
+    expect(page.locator("#statsExcelButton")).to_be_enabled()
+    req7_updated = page.evaluate("Stats.snapshot")
+    pork_updated = next(r for r in req7_updated["ingredientRows"] if r["name"] == "หมูแดง" and r["unit"] == "กิโลกรัม")
+    assert (pork_updated["referenceUnitPrice"], pork_updated["referenceTotal"], pork_updated["recordedTotal"]) == (190, 22895, 19882.5)
+    assert req7_updated["totals"]["meal"] == 76724.5
+    # Verify TC-006 Excel & UI match after price update to 190
+    with page.expect_download() as req7_dl:
+        page.locator("#statsExcelButton").click()
+    req7_xlsx = OUT / "req7-quotation-check.xlsx"
+    req7_dl.value.save_as(req7_xlsx)
+    req7_wb = load_workbook(req7_xlsx, data_only=False)
+    ws7 = req7_wb["สรุปวัตถุดิบ"]
+    pork_xl_row = next(r for r in range(6, 6 + len(req7_updated["ingredientRows"])) if ws7.cell(r, 2).value == "หมูแดง" and ws7.cell(r, 5).value == "กิโลกรัม")
+    assert (ws7.cell(pork_xl_row, 6).value, ws7.cell(pork_xl_row, 7).value, ws7.cell(pork_xl_row, 8).value) == (190, 22895, 19882.5)
+    assert ws7.cell(pork_xl_row, 6).data_type == "n" and ws7.cell(pork_xl_row, 7).data_type == "n"
+    pack_xl_row = next(r for r in range(6, 6 + len(req7_updated["ingredientRows"])) if ws7.cell(r, 2).value == "หมูแดง" and ws7.cell(r, 5).value == "แพ็ค")
+    assert ws7.cell(pack_xl_row, 6).value == "หน่วยไม่ตรงราคากลาง" and ws7.cell(pack_xl_row, 7).value is None
+    sauce_xl_row = next(r for r in range(6, 6 + len(req7_updated["ingredientRows"])) if ws7.cell(r, 2).value == "ซอสพิเศษ")
+    assert ws7.cell(sauce_xl_row, 6).value == "ยังไม่กำหนดราคากลาง" and ws7.cell(sauce_xl_row, 7).value is None
+    req7_wb.close()
+    # TC-006 PDF parity check with updated 190.00 / 22,895.00 quotation values
+    page.evaluate("document.body.classList.add('printing-stats')")
+    page.emulate_media(media="print")
+    req7_pdf_path = OUT / "req7-quotation-check.pdf"
+    page.pdf(path=str(req7_pdf_path), prefer_css_page_size=True, print_background=True)
+    req7_pdf = PdfReader(str(req7_pdf_path))
+    req7_pdf_text = "\n".join(p.extract_text() or "" for p in req7_pdf.pages)
+    assert "190.00" in req7_pdf_text and "22,895.00" in req7_pdf_text and "19,882.50" in req7_pdf_text
+    req7_fitz = fitz.open(req7_pdf_path)
+    req7_fitz[0].get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).save(str(OUT / "req7-pdf-page1.png"))
+    req7_fitz.close()
+    page.evaluate("document.body.classList.remove('printing-stats')")
+    page.emulate_media(media="screen")
+    # TC-007: Reload page in a fresh context and confirm 190 persists without stale cache
+    fresh_ctx = context(browser, cloud)
+    fresh_page = open_page(fresh_ctx)
+    fresh_page.evaluate("localStorage.setItem('std_prices_2026_11', JSON.stringify({categories:[{name:'อาหารสด',items:[{name:'หมูแดง',unit:'กิโลกรัม',price:140}]}]}))")
+    fresh_page.get_by_role("button", name="สรุปวัตถุดิบ", exact=True).click()
+    expect(fresh_page.locator("#statsExcelButton")).to_be_enabled()
+    assert fresh_page.evaluate("Stats.snapshot.ingredientRows.find(r=>r.name==='หมูแดง'&&r.unit==='กิโลกรัม').referenceUnitPrice") == 190
+    fresh_ctx.close()
+    passed("REQ-007 TC-001..TC-009 UI/Excel/Sync: reference prices, 180->190 update, historical preservation, unit mismatch, missing price, no stale cache")
+    cloud.prices = req7_backup_prices
+    cloud.meals = req7_backup_meals
+    page.evaluate("Stats.refresh()")
+    expect(page.locator("#statsExcelButton")).to_be_enabled()
     read_before=len(cloud.month_reads)
     page.evaluate("Stats.setFilterRange('year')")
     page.wait_for_function('!Stats.loading')
@@ -420,7 +555,7 @@ with sync_playwright() as playwright:
         assert float(pdf_page.mediabox.width) > float(pdf_page.mediabox.height)
         # Thai shaping in PDF extraction may separate or omit combining marks.
         key = lambda value: re.sub(r"[\s\x00-\x1f\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\ue000-\uf8ff]", "", value)
-        assert key("ราคาต่อหน่วย") in key(pdf_page.extract_text())
+        assert key("ราคากลางต่อหน่วย") in key(pdf_page.extract_text())
     rendered = fitz.open(pdf_path)
     gray = rendered[0].get_pixmap(colorspace=fitz.csGRAY)
     assert sum(value < 160 for value in gray.samples) > 1000, "Printed report must not inherit a fading modal's opacity"
@@ -484,7 +619,7 @@ with sync_playwright() as playwright:
     bulk_download.value.save_as(bulk_path)
     bulk=load_workbook(bulk_path,read_only=True,data_only=True)
     assert sum(1 for _ in bulk['สรุปวัตถุดิบ'].iter_rows(min_row=6,max_row=10005)) == 10000
-    assert abs(sum(row[0] for row in bulk['สรุปวัตถุดิบ'].iter_rows(min_row=6,max_row=10005,min_col=7,max_col=7,values_only=True))-100) < 1e-7
+    assert abs(sum(row[0] for row in bulk['สรุปวัตถุดิบ'].iter_rows(min_row=6,max_row=10005,min_col=8,max_col=8,values_only=True))-100) < 1e-7
     bulk.close()
     passed("XLSX-03 10,000-row application export",{**metrics,'bytes':bulk_path.stat().st_size})
 

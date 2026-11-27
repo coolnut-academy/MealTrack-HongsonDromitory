@@ -285,6 +285,36 @@ dependencygraphอนุญาตทำT03หรือexportersandboxระห�
 - Rollback:ตามdataplansection9;ไม่ใช้gitreset/cleanทำลายงานผู้ใช้
 - DoD:runbook และ gatesครบ;stopก่อนpush/deploy/migrateproduction
 
+### T09 — Reference Unit Price & Quotation Totals in Ingredient Reports (REQ-007)
+
+- **REQ**: REQ-007 (Incremental Update — วันที่ 27 พฤศจิกายน 2026)
+- **Objective**: แสดงคอลัมน์ **ราคากลางต่อหน่วย (บาท)** จากระบบ `StandardPrices` พร้อม **รวมตามราคากลาง (บาท)** สำหรับจัดทำใบเสนอราคาใน Web UI, PDF (A4) และ Excel (`.xlsx`) โดยแยกและรักษา **รวมบันทึกจริง (บาท)** และประวัติต้นทุนย้อนหลังไว้อย่างครบถ้วน
+- **Root Cause (ยืนยันจาก Source Code จริง)**:
+  1. `js/reportData.js` (`ReportData.buildReportSnapshot`): คำนวณ `row.unitPrice = row.total / row.qty` จากยอดย้อนหลัง/เฉลี่ยถ่วงน้ำหนัก และใช้ `masters` เฉพาะ fallback unit/category ใน `ReportData.metadata` เท่านั้น ไม่ได้ดึง `item.price` จาก `StandardPrices`
+  2. `js/reportData.js` (`ReportData.loadRange`): ไม่ fail-closed เมื่อ `API.getStandardPrices` ล้มเหลว และยังไม่มีตัว resolve ราคากลางตามช่วงเดือน/หน่วยนับ/รายการขาดราคา
+  3. `js/stats.js`, `index.html`, `css/styles.css`, `js/excelExport.js`: แสดงเฉพาะ `row.unitPrice` และ `row.total` (บันทึกจริง) จึงไม่ตรงกับราคากลางและยังไม่มีคอลัมน์แยกยอดตามราคากลางกับยอดบันทึกจริง
+- **Files & Symbols ที่แก้ไข**:
+  - `js/reportData.js`: เพิ่ม `resolveReferencePrice`, `referencePriceText`, `rowNotes`, `summarizeRows`, อัปเดต `unit`, `metadata`, `buildReportSnapshot`, `loadRange`
+  - `js/standardPrices.js`: อัปเดตข้อความแจ้งขอบเขตราคากลาง และรีเฟรช `Stats` เมื่อเปิดอยู่หลังบันทึกสำเร็จ
+  - `js/mealModal.js`: รักษา `ingredient_id` เมื่อเลือกจาก autocomplete (หากมีใน master)
+  - `index.html`: ปรับหัวตารางเป็น 9 คอลัมน์ (`ราคากลางต่อหน่วย (บาท)`, `รวมตามราคากลาง (บาท)`, `รวมบันทึกจริง (บาท)`, `% ของค่าใช้จ่ายจริง`), เพิ่มแถบแจ้งเตือนรายการขาดราคากลาง, อัปเดต footer, ตารางค่าแก๊ส และกล่องสรุปยอดเสนอราคาแยกจากยอดบันทึกจริง
+  - `css/styles.css`: ปรับสัดส่วนความกว้าง 9 คอลัมน์ใน `@media print` สำหรับ A4 แนวนอน (`100%`) และ `.report-data-table`
+  - `js/stats.js`: แสดงราคากลาง, รวมตามราคากลาง, รวมบันทึกจริง, สถานะขาดราคากลาง/หน่วยไม่ตรง และแถบแจ้งเตือนโดยใช้ helper ร่วมจาก `ReportData`
+  - `js/excelExport.js`: ปรับชีต `สรุปวัตถุดิบ` และ `รายละเอียดค่าแก๊ส` เป็น 9 คอลัมน์ตรงกับ UI/PDF ด้วย Numeric Cells จริง และเพิ่มยอดตามราคากลาง/ส่วนต่าง/รายการขาดราคาในชีต `สรุปค่าใช้จ่าย` โดยคงชีต `รายการมื้ออาหาร` และยอดบันทึกจริงเดิม
+  - `tests/report.test.cjs`, `tests/browser_qa.py`: เพิ่มการทดสอบครอบคลุม TC-001–TC-013
+- **Impact Assessment**:
+  - ไม่เปลี่ยน GAS API contract (`get_standard_prices`, `save_standard_prices`, `get_month_data`), ไม่สร้างฐานข้อมูลซ้ำ, ไม่แก้ `MealRecords` ย้อนหลัง
+  - คง `row.total` (= `recordedTotal`) และ `row.unitPrice` (= `historicalUnitPrice`) ไว้คู่กับ `row.referenceUnitPrice` และ `row.referenceTotal` เพื่อไม่ให้เกิด Regression ต่อระบบงบประมาณ, เมนูยอดฮิต, หมวดหมู่วัตถุดิบ และ Daily PDF
+  - ไม่ Deploy หรือแก้ข้อมูล Production
+- **Steps**:
+  1. เพิ่ม pure logic ใน `ReportData` สำหรับจับคู่ราคากลางด้วย `ingredient_id`/ชื่อ+หน่วย, จัดการกรณีขาดราคากลาง/หน่วยไม่ตรง/หลายเดือน และคำนวณ `referenceTotal` + `summarizeRows` + fail-closed `loadRange`
+  2. อัปเดต `index.html`, `css/styles.css`, `js/stats.js`, `js/standardPrices.js`, `js/mealModal.js` ให้ใช้ shared helpers จาก `ReportData`
+  3. อัปเดต `js/excelExport.js` ให้ใช้ shared helpers จาก `ReportData` และรักษา OOXML/style/A4/security
+  4. เพิ่มและรัน Unit Tests (`npm test`), Browser/Excel/PDF Tests (`npm run test:browser`), ตรวจภาพ PDF/Viewport และตรวจ Regression ทั้ง REQ-001–007
+  5. อัปเดต `progress.md`, `docs/IMPLEMENTATION_RESULTS.md`, `docs/EXCEL_EXPORT_SPEC.md`, `docs/TEST_PLAN.md`, `USER_GUIDE.md`
+- **Acceptance**: ผ่าน TC-001 ถึง TC-013 พร้อมหลักฐานการรันจริง และรักษาข้อจำกัด staging/device gate อย่างซื่อตรง
+- **Rollback**: คืนไฟล์ JS/HTML/CSS ของ T09 กลับรุ่นก่อนหน้าโดยไม่กระทบข้อมูล Google Sheets หรือ LocalStorage เดิม
+
 ## 6. Decision gates ที่ใช้ในช่วงวางแผน
 
 D01–D06 ได้รับอนุมัติให้ใช้ค่าแนะนำแล้วด้วยคำสั่งให้ลงมือ

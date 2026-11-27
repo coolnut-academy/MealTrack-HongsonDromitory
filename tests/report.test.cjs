@@ -201,3 +201,178 @@ test('PRICE-03: unused zero-qty zero-total rows do not blank out valid unit pric
     assert.equal(result.rows[0].priceBasis, 'single');
     assert.deepEqual(result.rows[0].reviewReasons, []);
 });
+
+test('REQ-007 TC-001/TC-003: reference unit price and quotation totals match StandardPrices fixture table', () => {
+    const s = setup();
+    s.context.records = [meal([
+        { item: 'หมูแดง', qty: 120.5, price: 165, total: 19882.5, unit: 'กิโลกรัม' },
+        { item: 'หมูบด', qty: 100, price: 165, total: 16500, unit: 'กิโลกรัม' },
+        { item: 'ไก่สับ', qty: 107, price: 90, total: 9630, unit: 'กิโลกรัม' },
+        { item: 'ข้าวสาร', qty: 771, price: 38, total: 29298, unit: 'กิโลกรัม' }
+    ])];
+    s.context.masters = {
+        '2026-11': {
+            categories: [
+                { name: 'อาหารสด', items: [
+                    { name: 'หมูแดง', unit: 'กิโลกรัม', price: 180 },
+                    { name: 'หมูบด', unit: 'กิโลกรัม', price: 180 },
+                    { name: 'ไก่สับ', unit: 'กิโลกรัม', price: 95 }
+                ] },
+                { name: 'อาหารแห้ง/เครื่องปรุง', items: [
+                    { name: 'ข้าวสาร', unit: 'กิโลกรัม', price: 40 }
+                ] }
+            ]
+        }
+    };
+    const original = JSON.stringify(s.context.records);
+    const result = s.json("ReportData.buildReportSnapshot(records,{start:'2026-11-01',end:'2026-11-30'},masters)");
+    const byName = name => result.ingredientRows.find(r => r.name === name);
+    assert.deepEqual([byName('หมูแดง').referenceUnitPrice, byName('หมูแดง').referenceTotal], [180, 21690]);
+    assert.deepEqual([byName('หมูบด').referenceUnitPrice, byName('หมูบด').referenceTotal], [180, 18000]);
+    assert.deepEqual([byName('ไก่สับ').referenceUnitPrice, byName('ไก่สับ').referenceTotal], [95, 10165]);
+    assert.deepEqual([byName('ข้าวสาร').referenceUnitPrice, byName('ข้าวสาร').referenceTotal], [40, 30840]);
+    assert.equal(result.totals.referenceIngredient, 80695);
+    assert.equal(result.totals.referenceIngredientIncomplete, false);
+    // TC-004: historical recorded totals remain strictly unchanged
+    assert.equal(byName('หมูแดง').recordedTotal, 19882.5);
+    assert.equal(byName('หมูแดง').historicalUnitPrice, 165);
+    assert.equal(result.totals.ingredient, 75310.5);
+    assert.equal(result.totals.meal, 75310.5);
+    assert.equal(result.totals.referenceIngredientDelta, 5384.5);
+    assert.equal(JSON.stringify(s.context.records), original);
+});
+
+test('REQ-007 TC-002/TC-005: multi-price history does not average over reference price and updated reference price reflects immediately', () => {
+    const s = setup();
+    s.context.records = [
+        meal([{ item: 'หมูแดง', qty: 4, price: 160, total: 640, unit: 'กิโลกรัม' }]),
+        { date: '2026-11-24', meal_type: 'มื้อเที่ยง', status: 'COMPLETE', total_cost: 1080, items: [{ item: 'หมูแดง', qty: 6, price: 180, total: 1080, unit: 'กิโลกรัม' }] }
+    ];
+    s.context.masters = { '2026-11': { categories: [{ name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 180 }] }] } };
+    const before = s.json("ReportData.buildReportSnapshot(records,{start:'2026-11-01',end:'2026-11-30'},masters)");
+    assert.equal(before.rows[0].historicalUnitPrice, 172);
+    assert.equal(before.rows[0].historicalPriceBasis, 'weighted');
+    assert.equal(before.rows[0].referenceUnitPrice, 180);
+    assert.equal(before.rows[0].referenceTotal, 1800);
+    assert.equal(before.rows[0].recordedTotal, 1720);
+
+    // Admin changes standard price to 190
+    s.context.masters['2026-11'].categories[0].items[0].price = 190;
+    const after = s.json("ReportData.buildReportSnapshot(records,{start:'2026-11-01',end:'2026-11-30'},masters)");
+    assert.equal(after.rows[0].referenceUnitPrice, 190);
+    assert.equal(after.rows[0].referenceTotal, 1900);
+    assert.equal(after.rows[0].recordedTotal, 1720);
+    assert.equal(after.totals.meal, 1720);
+});
+
+test('REQ-007 TC-008: missing reference price stays null with status label, never 0 or averaged, and marks quotation incomplete', () => {
+    const s = setup();
+    s.context.records = [meal([
+        { item: 'หมูแดง', qty: 10, price: 165, total: 1650, unit: 'กิโลกรัม' },
+        { item: 'วัตถุดิบพิเศษ', qty: 2, price: 50, total: 100, unit: 'ขวด' },
+        { item: 'วัตถุดิบราคาว่าง', qty: 3, price: 20, total: 60, unit: 'ถุง' }
+    ])];
+    s.context.masters = {
+        '2026-11': {
+            categories: [
+                { name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 180 }] },
+                { name: 'อาหารแห้ง/เครื่องปรุง', items: [{ name: 'วัตถุดิบราคาว่าง', unit: 'ถุง', price: '' }] }
+            ]
+        }
+    };
+    const result = s.json("ReportData.buildReportSnapshot(records,{start:'2026-11-01',end:'2026-11-30'},masters)");
+    const missing = result.ingredientRows.find(r => r.name === 'วัตถุดิบพิเศษ');
+    const blank = result.ingredientRows.find(r => r.name === 'วัตถุดิบราคาว่าง');
+    assert.equal(missing.referenceUnitPrice, null);
+    assert.equal(missing.referenceTotal, null);
+    assert.equal(missing.referencePriceStatus, 'missing');
+    assert.equal(missing.recordedTotal, 100);
+    assert.equal(blank.referenceUnitPrice, null);
+    assert.equal(blank.referenceTotal, null);
+    assert.equal(s.run(`ReportData.referencePriceText(${JSON.stringify(missing)})`), 'ยังไม่กำหนดราคากลาง');
+    assert.equal(result.totals.missingReferenceIngredientCount, 2);
+    assert.equal(result.totals.referenceIngredientIncomplete, true);
+    assert.equal(result.totals.referenceIngredient, 1800);
+    assert.equal(result.totals.referenceIngredientDelta, null);
+    assert.equal(result.totals.incomplete, false);
+    assert.ok(result.diagnostics.some(d => d.includes('2 รายการ')));
+});
+
+test('REQ-007 TC-009: unit mismatch does not multiply wrong units while compatible units and multi-unit masters match accurately', () => {
+    const s = setup();
+    s.context.records = [meal([
+        { item: 'หมูแดง', qty: 10, price: 165, total: 1650, unit: 'กก.' },
+        { item: 'หมูแดง', qty: 2, price: 90, total: 180, unit: 'แพ็ค' },
+        { item: 'ข้าวสาร', qty: 2, price: 1750, total: 3500, unit: 'กระสอบ' },
+        { item: 'ข้าวสาร', qty: 5, price: 40, total: 200, unit: 'kg' }
+    ])];
+    s.context.masters = {
+        '2026-11': {
+            categories: [
+                { name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 180 }] },
+                { name: 'อาหารแห้ง/เครื่องปรุง', items: [
+                    { name: 'ข้าวสาร', unit: 'กิโลกรัม', price: 40 },
+                    { name: 'ข้าวสาร', unit: 'กระสอบ', price: 1800 }
+                ] }
+            ]
+        }
+    };
+    const result = s.json("ReportData.buildReportSnapshot(records,{start:'2026-11-01',end:'2026-11-30'},masters)");
+    const porkKg = result.ingredientRows.find(r => r.name === 'หมูแดง' && r.unit === 'กิโลกรัม');
+    const porkPack = result.ingredientRows.find(r => r.name === 'หมูแดง' && r.unit === 'แพ็ค');
+    const riceKg = result.ingredientRows.find(r => r.name === 'ข้าวสาร' && r.unit === 'กิโลกรัม');
+    const riceBag = result.ingredientRows.find(r => r.name === 'ข้าวสาร' && r.unit === 'กระสอบ');
+    assert.deepEqual([porkKg.referenceUnitPrice, porkKg.referenceTotal], [180, 1800]);
+    assert.equal(porkPack.referenceUnitPrice, null);
+    assert.equal(porkPack.referenceTotal, null);
+    assert.equal(porkPack.referencePriceStatus, 'unit_mismatch');
+    assert.equal(porkPack.referenceMasterUnit, 'กิโลกรัม');
+    assert.equal(porkPack.recordedTotal, 180);
+    assert.equal(s.run(`ReportData.referencePriceText(${JSON.stringify(porkPack)})`), 'หน่วยไม่ตรงราคากลาง');
+    assert.deepEqual([riceKg.referenceUnitPrice, riceKg.referenceTotal], [40, 200]);
+    assert.deepEqual([riceBag.referenceUnitPrice, riceBag.referenceTotal], [1800, 3600]);
+});
+
+test('REQ-007: ingredient_id matching takes priority and multi-month scope uses latest saved monthly catalog with change note', () => {
+    const s = setup();
+    s.context.records = [
+        { date: '2026-10-15', meal_type: 'มื้อเช้า', status: 'COMPLETE', total_cost: 825, items: [{ ingredient_id: 'ing-pork-red', item: 'หมูแดงเก่า', qty: 5, price: 165, total: 825, unit: 'กิโลกรัม' }] },
+        { date: '2026-11-15', meal_type: 'มื้อเช้า', status: 'COMPLETE', total_cost: 900, items: [{ ingredient_id: 'ing-pork-red', item: 'หมูแดงเก่า', qty: 5, price: 180, total: 900, unit: 'กิโลกรัม' }] }
+    ];
+    s.context.masters = {
+        '2026-10': { categories: [{ name: 'อาหารสด', items: [{ ingredient_id: 'ing-pork-red', name: 'หมูแดง', unit: 'กิโลกรัม', price: 165 }] }] },
+        '2026-11': { categories: [{ name: 'อาหารสด', items: [{ ingredient_id: 'ing-pork-red', name: 'หมูแดงคัดพิเศษ', unit: 'กิโลกรัม', price: 190 }] }] },
+        '2026-12': null
+    };
+    const result = s.json("ReportData.buildReportSnapshot(records,{start:'2026-10-01',end:'2026-12-31'},masters)");
+    assert.equal(result.ingredientRows.length, 1);
+    assert.equal(result.ingredientRows[0].referenceUnitPrice, 190);
+    assert.equal(result.ingredientRows[0].referenceTotal, 1900);
+    assert.equal(result.ingredientRows[0].referencePriceMonth, '2026-11');
+    assert.equal(result.ingredientRows[0].referencePriceChangedAcrossMonths, true);
+    assert.equal(result.ingredientRows[0].recordedTotal, 1725);
+});
+
+test('REQ-007 TC-007: loadRange fetches fresh server standard prices ignoring stale localStorage and fails closed on API error', async () => {
+    const s = setup();
+    s.store.set('std_prices_2026_11', JSON.stringify({ categories: [{ name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 150 }] }] }));
+    s.context.API.getMonthData = async () => ({
+        success: true,
+        data: [{ date: '2026-11-23', meal_type: 'มื้อเช้า', status: 'COMPLETE', total_cost: 1650, items: [{ item: 'หมูแดง', qty: 10, price: 165, total: 1650, unit: 'กิโลกรัม' }] }]
+    });
+    s.context.API.getStandardPrices = async () => ({
+        success: true,
+        data: { categories: [{ name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 190 }] }] }
+    });
+    const fresh = await s.run("ReportData.loadRange('2026-11-01','2026-11-30')");
+    assert.equal(fresh.complete, true);
+    assert.equal(fresh.ingredientRows[0].referenceUnitPrice, 190);
+    assert.equal(fresh.ingredientRows[0].referenceTotal, 1900);
+    assert.equal(fresh.ingredientRows[0].recordedTotal, 1650);
+
+    // Failed standard price fetch must mark snapshot incomplete (fail closed)
+    s.context.API.getStandardPrices = async () => ({ success: false, data: null });
+    const failed = await s.run("ReportData.loadRange('2026-11-01','2026-11-30')");
+    assert.equal(failed.complete, false);
+    assert.deepEqual([...failed.missingPriceMonths], ['2026-11']);
+});

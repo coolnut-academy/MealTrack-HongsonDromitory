@@ -8,6 +8,16 @@ baseline feasibility ด้านล่างแยกจาก integrated expor
 วันที่ 26 พฤศจิกายน 2026, `PLAN_ONLY`, REQ-004/005/006
 Baseline: `57fba445e04d337dd2c6106bd1ba94663eef1e12`
 
+## Implementation addendum: 27 พฤศจิกายน 2026 (REQ-007)
+
+- ปรับชีต **สรุปวัตถุดิบ** และ **รายละเอียดค่าแก๊ส** เป็น 9 คอลัมน์ (`A..I`) เพื่อให้สอดคล้องกับ Web UI และ PDF โดยใช้ shared logic จาก `ReportData`:
+  - Col F: **ราคากลางต่อหน่วย (บาท)** (Numeric Cell จริงเมื่อมีราคากลาง; ข้อความ `ยังไม่กำหนดราคากลาง` หรือ `หน่วยไม่ตรงราคากลาง` เมื่อไม่มี — ไม่ใช้ 0)
+  - Col G: **รวมตามราคากลาง (บาท)** (`ปริมาณ × ราคากลางต่อหน่วย` แบบ Numeric Cell; `null` เมื่อขาดราคา)
+  - Col H: **รวมบันทึกจริง (บาท)** (ยอดบันทึกจริงย้อนหลัง แบบ Numeric Cell)
+  - Col I: **% ของค่าใช้จ่ายจริงทั้งหมด** (Numeric Cell `0.0%`)
+- ชีต **สรุปค่าใช้จ่าย** เพิ่มแถวสรุปยอดตามราคากลาง (`B13`–`B15`), ส่วนต่างกับยอดบันทึกจริง (`B16`) และจำนวนรายการขาดราคากลาง (`B17`) โดยคงยอดบันทึกจริงและ `B9` (ค่าแก๊ส) ไว้ครบถ้วน
+- AutoFilter ครอบ `A5:I[N]`, Freeze Panes `A6`, A4 Landscape, Repeat Header `$5:$5`, Zero Formulas, Zero External Links
+
 ## Implementation addendum: 26 พฤศจิกายน 2026
 
 พัฒนาใน js/excelExport.js แล้ว ใช้ canonical snapshot จาก ReportData
