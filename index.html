@@ -530,7 +530,7 @@
 
     <!-- STANDARD PRICES MANAGEMENT MODAL -->
     <div id="standardPricesModal"
-        class="fixed inset-0 z-40 hidden flex items-center justify-center p-2 sm:p-4 modal-backdrop overflow-y-auto">
+        class="fixed inset-0 z-50 hidden flex items-center justify-center p-2 sm:p-4 modal-backdrop overflow-y-auto">
         <div
             class="glass-panel w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 my-4 sm:my-8 overflow-hidden flex flex-col max-h-[92vh] animate-slide-up">
             <!-- Modal Header -->
@@ -616,7 +616,7 @@
 
     <!-- ADD STANDARD PRICE ITEM MODAL -->
     <div id="addStandardItemModal"
-        class="fixed inset-0 z-50 hidden flex items-center justify-center p-3 sm:p-4 modal-backdrop overflow-y-auto">
+        class="fixed inset-0 z-[55] hidden flex items-center justify-center p-3 sm:p-4 modal-backdrop overflow-y-auto">
         <div
             class="glass-panel w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-slide-up">
             <!-- Modal Header -->
@@ -934,7 +934,7 @@
                             </p>
                             <p id="missingRefPriceDetail" class="text-[11px] text-amber-800"></p>
                         </div>
-                        <button type="button" onclick="StandardPricesModal.open()"
+                        <button type="button" onclick="Stats.openStandardPrices()"
                             class="no-print px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs transition shrink-0">
                             จัดการราคากลาง
                         </button>

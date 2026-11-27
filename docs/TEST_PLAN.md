@@ -4,9 +4,9 @@
 Baseline commit `57fba445e04d337dd2c6106bd1ba94663eef1e12`
 
 หลังผู้ใช้สั่งให้ลงมือ มี maintained tests ใน tests/ แล้ว
-ผลล่าสุดหลัง REQ-007 (27 พ.ย. 2026): Node `npm test` **46 PASS, 0 FAIL**
+ผลล่าสุดหลัง REQ-007 + Audit Fixes (27 พ.ย. 2026): Node `npm test` **47 PASS, 0 FAIL**
 (รวม `tests/report.test.cjs`, `tests/excel.test.cjs`, `tests/regressions.test.cjs`, `tests/gas.test.cjs`)
-และ Headless Chrome E2E QA (TC-001–TC-013, ดาวน์โหลด `.xlsx` จริง, พิมพ์ A4 PDF จริง) **10 PASS, 0 FAIL**
+และ Headless Chrome E2E QA (TC-001–TC-013 + Audit fixes, ดาวน์โหลด `.xlsx` จริง, พิมพ์ A4 PDF จริง) **12 PASS, 0 FAIL**
 ดู [ผลพัฒนาและ acceptance matrix](IMPLEMENTATION_RESULTS.md)
 หัวข้อ 1–3 เป็นหลักฐาน baseline ก่อนแก้ ไม่ใช่ผลของรุ่นใหม่
 

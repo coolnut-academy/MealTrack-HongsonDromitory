@@ -209,10 +209,12 @@ const Stats = {
         const monthBadge = document.getElementById('referencePriceMonthBadge');
         if (monthBadge) {
             if (!report) monthBadge.textContent = '';
-            else if (report.referencePriceSource === 'monthly_master' && report.referencePriceMonth) {
+            else if ((report.referencePriceSource === 'monthly_master' || report.referencePriceSource === 'prior_monthly_master') && report.referencePriceMonth) {
                 const [y, m] = report.referencePriceMonth.split('-').map(Number);
                 const label = typeof CONFIG !== 'undefined' && CONFIG.THAI_MONTHS?.[m - 1] ? `${CONFIG.THAI_MONTHS[m - 1]} ${y + 543}` : report.referencePriceMonth;
-                monthBadge.textContent = `ราคากลาง: ${label}`;
+                monthBadge.textContent = report.referencePriceSource === 'prior_monthly_master'
+                    ? `ราคากลาง: ${label} (ยกยอดจากเดือนก่อน)`
+                    : `ราคากลาง: ${label}`;
             } else if (report.referencePriceSource === 'default_template') {
                 monthBadge.textContent = 'ราคากลาง: ชุดเริ่มต้นระบบ';
             } else {
@@ -292,6 +294,17 @@ const Stats = {
         set('statTotalIngPercent', summary.share === null ? '—' : `${(summary.share * 100).toFixed(1)}%`);
         const category = CategoryPolicy.groups.find(g => g.id === this.activeIngredientCat)?.name || 'ทุกหมวดวัตถุดิบ';
         set('reportFilterLabel', `ตารางนี้: ${category}${keyword ? ` • ค้นหา "${keyword}"` : ''} • ราคากลางสำหรับใบเสนอราคาแยกจากยอดบันทึกจริง • % เทียบค่าใช้จ่ายจริงทุกหมวดรวมแก๊ส`);
+    },
+    openStandardPrices() {
+        const monthKey = (this.snapshot?.referencePriceSource === 'monthly_master' && this.snapshot?.referencePriceMonth)
+            ? this.snapshot.referencePriceMonth
+            : document.getElementById('statsEndDate')?.value?.slice(0, 7) || null;
+        if (monthKey && /^\d{4}-\d{2}$/.test(monthKey)) {
+            const [y, m] = monthKey.split('-').map(Number);
+            StandardPricesModal.open(y, m);
+        } else {
+            StandardPricesModal.open();
+        }
     },
     async exportToExcel() {
         if (!this.ready() || this.exporting) { UI.showToast('กรุณารอให้ข้อมูลครบและตรวจสอบยอดก่อนดาวน์โหลด', 'warning'); return; }

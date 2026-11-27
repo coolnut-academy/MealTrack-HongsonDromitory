@@ -376,3 +376,28 @@ test('REQ-007 TC-007: loadRange fetches fresh server standard prices ignoring st
     assert.equal(failed.complete, false);
     assert.deepEqual([...failed.missingPriceMonths], ['2026-11']);
 });
+
+test('REQ-007 Audit Fix #2: loadRange rolls over prior month server standard prices across month and year boundaries when current month is null', async () => {
+    const s = setup();
+    const priceCalls = [];
+    s.context.API.getMonthData = async () => ({
+        success: true,
+        data: [{ date: '2027-01-05', meal_type: 'มื้อเช้า', status: 'COMPLETE', total_cost: 1650, items: [{ item: 'หมูแดง', qty: 10, price: 165, total: 1650, unit: 'กิโลกรัม' }] }]
+    });
+    s.context.API.getStandardPrices = async (y, m) => {
+        priceCalls.push(`${y}-${String(m).padStart(2, '0')}`);
+        if (y === 2026 && m === 12) {
+            return { success: true, data: { categories: [{ name: 'อาหารสด', items: [{ name: 'หมูแดง', unit: 'กิโลกรัม', price: 185 }] }] } };
+        }
+        return { success: true, data: null };
+    };
+    const rolled = await s.run("ReportData.loadRange('2027-01-01','2027-01-31')");
+    assert.equal(rolled.complete, true);
+    assert.deepEqual(priceCalls, ['2027-01', '2026-12']);
+    assert.equal(rolled.referencePriceSource, 'prior_monthly_master');
+    assert.equal(rolled.referencePriceMonth, '2026-12');
+    assert.equal(rolled.ingredientRows[0].referenceUnitPrice, 185);
+    assert.equal(rolled.ingredientRows[0].referenceTotal, 1850);
+    assert.equal(rolled.ingredientRows[0].recordedTotal, 1650);
+    assert.ok(rolled.diagnostics.some(d => d.includes('2026-12')));
+});

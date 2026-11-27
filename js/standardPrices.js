@@ -303,10 +303,15 @@ const StandardPricesModal = {
         });
     },
 
-    async open() {
+    async open(year = null, month = null) {
         if (this.saving) { UI.showToast('กำลังอ่านหรือบันทึกราคากลาง กรุณารอสักครู่', 'info'); return; }
-        if (typeof currentYear !== 'undefined') this.currentYear = currentYear;
-        if (typeof currentMonth !== 'undefined') this.currentMonth = currentMonth;
+        if (year && month) {
+            this.currentYear = Number(year);
+            this.currentMonth = Number(month);
+        } else {
+            if (typeof currentYear !== 'undefined') this.currentYear = currentYear;
+            if (typeof currentMonth !== 'undefined') this.currentMonth = currentMonth;
+        }
         this.render(); UI.openModal('standardPricesModal');
         await this.loadMonth();
     },

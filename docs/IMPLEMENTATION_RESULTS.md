@@ -164,7 +164,14 @@ BudgetSettings เพิ่ม sheet เฉพาะเมื่อบันท�
 | TC-010 | กรองหมวดหมู่ ค้นหา และเลือกช่วงวันที่ทำงานปกติ | PASS | Chrome E2E |
 | TC-011 | Excel `.xlsx` คงรูปแบบ มี Numeric Cells จริง + 10,000 แถว | BLOCKED (partial PASS) | Node ExcelJS + ZIP/XML + Chrome download ผ่าน; รอเปิดบน Excel desktop/iPad จริง |
 | TC-012 | PDF A4 แนวนอน 9 คอลัมน์ไม่ล้นขอบ หัวตารางซ้ำ | PASS | Chrome `Page.printToPDF` (`841.92×594.96pt`) + ตรวจภาพหน้า 1–2 |
-| TC-013 | Regression REQ-001–006 (Budget/Favorites/Categories/Daily PDF/GAS) | PASS (local) | `npm test` (46/46 PASS) + Chrome E2E (10/10 PASS); รอ staging/UAT จริง |
+| TC-013 | Regression REQ-001–006 (Budget/Favorites/Categories/Daily PDF/GAS) | PASS (local) | `npm test` (47/47 PASS) + Chrome E2E (12/12 PASS); รอ staging/UAT จริง |
+
+### การเก็บงานหลัง Audit (4 จุด)
+
+1. ปรับ `z-index` ของ `#standardPricesModal` (`z-50`) และ `#addStandardItemModal` (`z-[55]`) และเพิ่ม `Stats.openStandardPrices()` ให้เปิดหน้าจัดการราคากลางซ้อนด้านบน `#statsModal` ตรงเดือนที่กำลังดูรายงาน พร้อม live-refresh หลังบันทึก
+2. เพิ่ม server-side prior-month rollover ใน `ReportData.loadRange` และ `resolveReferenceCatalog` เมื่อทุกเดือนในช่วงรายงานคืน `data: null` (ยกยอดจากเดือนก่อนบนเซิร์ฟเวอร์ก่อนตกไปชุดเริ่มต้น และไม่อ่าน `localStorage` เก่า)
+3. แยกการนับรายการขาดราคากลางในหัวชีต Excel Row 3 รายชีต (ชีตค่าแก๊สไม่แสดงคำเตือนขาดราคากลางของวัตถุดิบ)
+4. เพิ่มแถว subtotal `รวม รายการรอตรวจสอบหมวด` ในชีต `สรุปวัตถุดิบ` เมื่อมีรายการที่จัดหมวดไม่ได้ เพื่อให้ยอดหมวดย่อยรวมตรงกับยอดรวมตาราง
 
 ### ข้อจำกัดและความเสี่ยงที่ยังเหลือ
 

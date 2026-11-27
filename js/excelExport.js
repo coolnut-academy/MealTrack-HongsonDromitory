@@ -30,16 +30,20 @@ const ExcelExport = {
         if (report.referencePriceSource === 'monthly_master' && report.referencePriceMonth) {
             return ` • อ้างอิงราคากลางเดือน ${report.referencePriceMonth}`;
         }
+        if (report.referencePriceSource === 'prior_monthly_master' && report.referencePriceMonth) {
+            return ` • อ้างอิงราคากลางเดือน ${report.referencePriceMonth} (ยกยอดจากเดือนก่อน)`;
+        }
         if (report.referencePriceSource === 'default_template') {
             return ' • อ้างอิงชุดราคากลางเริ่มต้นระบบ';
         }
         return '';
     },
-    title(sheet, title, report, count = 9) {
+    title(sheet, title, report, count = 9, sheetMissingRefCount = null) {
         const end = String.fromCharCode(64 + count);
         let subtitle = 'ส่งออกทุกหมวดและทุกคำค้น • คอลัมน์ F–G คำนวณตามราคากลางสำหรับใบเสนอราคา • คอลัมน์ H–I รักษายอดบันทึกจริงย้อนหลัง';
-        if (count === 9 && report.totals?.referenceIncomplete) {
-            subtitle += ` • หมายเหตุ: ยอดตามราคากลางยังไม่สมบูรณ์ (ขาด ${report.totals.missingReferenceCount} รายการ)`;
+        const missingRef = sheetMissingRefCount === null ? (report.totals?.missingReferenceCount || 0) : sheetMissingRefCount;
+        if (count === 9 && missingRef > 0) {
+            subtitle += ` • หมายเหตุ: ยอดตามราคากลางในตารางนี้ยังไม่สมบูรณ์ (ขาด ${missingRef} รายการ)`;
         } else if (count === 4) {
             subtitle = 'ส่งออกรายการมื้ออาหารที่บันทึกจริงในช่วงวันที่ที่เลือก (ยอดบันทึกจริงไม่เปลี่ยนเมื่อปรับราคากลาง)';
         } else if (count === 2) {
@@ -109,7 +113,8 @@ const ExcelExport = {
     },
     detailSheet(workbook, name, title, rows, report, subtotals = false) {
         const sheet = workbook.addWorksheet(name);
-        this.title(sheet, title, report, 9);
+        const totalSummary = ReportData.summarizeRows(rows, report.totals.item, report.totals.unknownItemAmounts);
+        this.title(sheet, title, report, 9, totalSummary.missingReferenceCount);
         sheet.columns = [6, 30, 24, 15, 13, 21, 21, 21, 15].map(width => ({ width }));
         sheet.getRow(5).values = ['#', 'ชื่อวัตถุดิบ / เครื่องปรุง', 'หมวดหมู่', 'ปริมาณรวมที่ใช้', 'หน่วยนับ', 'ราคากลางต่อหน่วย (บาท)', 'รวมตามราคากลาง (บาท)', 'รวมบันทึกจริง (บาท)', '% ของค่าใช้จ่ายจริงทั้งหมด'];
         const missingPriceRowNumbers = [];
@@ -127,15 +132,24 @@ const ExcelExport = {
         });
         const lastDataRow = sheet.rowCount;
         sheet.addRow([]);
-        if (subtotals) for (const cat of CategoryPolicy.groups) {
-            const list = rows.filter(row => row.categoryId === cat.id);
-            const summary = ReportData.summarizeRows(list, report.totals.item, report.totals.unknownItemAmounts);
-            const catRow = sheet.addRow(['', `รวม ${cat.name}`, '', list.length, 'รายการ', null, summary.referenceTotal, summary.recordedTotal, null]);
-            if (!summary.referenceComplete) {
-                catRow.getCell(7).note = this.text(`ยอดตามราคากลางของหมวดนี้ยังไม่สมบูรณ์ เนื่องจากขาดราคากลางหรือหน่วยไม่ตรง ${summary.missingReferenceCount} รายการ`);
+        if (subtotals) {
+            for (const cat of CategoryPolicy.groups) {
+                const list = rows.filter(row => row.categoryId === cat.id);
+                const summary = ReportData.summarizeRows(list, report.totals.item, report.totals.unknownItemAmounts);
+                const catRow = sheet.addRow(['', `รวม ${cat.name}`, '', list.length, 'รายการ', null, summary.referenceTotal, summary.recordedTotal, null]);
+                if (!summary.referenceComplete) {
+                    catRow.getCell(7).note = this.text(`ยอดตามราคากลางของหมวดนี้ยังไม่สมบูรณ์ เนื่องจากขาดราคากลางหรือหน่วยไม่ตรง ${summary.missingReferenceCount} รายการ`);
+                }
+            }
+            const reviewRows = rows.filter(row => !CategoryPolicy.groups.some(cat => cat.id === row.categoryId));
+            if (reviewRows.length) {
+                const reviewSummary = ReportData.summarizeRows(reviewRows, report.totals.item, report.totals.unknownItemAmounts);
+                const reviewRow = sheet.addRow(['', 'รวม รายการรอตรวจสอบหมวด', '', reviewRows.length, 'รายการ', null, reviewSummary.referenceTotal, reviewSummary.recordedTotal, null]);
+                if (!reviewSummary.referenceComplete) {
+                    reviewRow.getCell(7).note = this.text(`ยอดตามราคากลางของรายการรอตรวจสอบหมวดยังไม่สมบูรณ์ เนื่องจากขาดราคากลางหรือหน่วยไม่ตรง ${reviewSummary.missingReferenceCount} รายการ`);
+                }
             }
         }
-        const totalSummary = ReportData.summarizeRows(rows, report.totals.item, report.totals.unknownItemAmounts);
         const totalLabel = totalSummary.referenceComplete
             ? 'รวมรายการในตารางนี้'
             : `รวมรายการในตารางนี้ (ยอดราคากลางยังไม่ครบ — ขาด ${totalSummary.missingReferenceCount} รายการ)`;

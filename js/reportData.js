@@ -121,6 +121,11 @@ const ReportData = {
         const targetName = CategoryPolicy.normalize(name);
         return targetName ? (index.byName.get(targetName) || []) : [];
     },
+    previousMonth(monthKey) {
+        let [year, month] = monthKey.split('-').map(Number);
+        if (--month < 1) { month = 12; year--; }
+        return { year, month, key: `${year}-${String(month).padStart(2, '0')}` };
+    },
     resolveReferenceCatalog(scope, masters = {}, allowDefaultTemplate = false) {
         const startMonth = scope.start.slice(0, 7);
         const endMonth = scope.end.slice(0, 7);
@@ -130,6 +135,13 @@ const ReportData = {
         if (savedMonths.length) {
             const primaryMonth = savedMonths[savedMonths.length - 1];
             return { primaryMonth, primaryMaster: masters[primaryMonth], source: 'monthly_master', savedMonths };
+        }
+        const priorMonths = Object.keys(masters || {})
+            .filter(key => /^\d{4}-\d{2}$/.test(key) && key < startMonth && masters[key] && Array.isArray(masters[key].categories))
+            .sort();
+        if (priorMonths.length) {
+            const primaryMonth = priorMonths[priorMonths.length - 1];
+            return { primaryMonth, primaryMaster: masters[primaryMonth], source: 'prior_monthly_master', savedMonths: [primaryMonth] };
         }
         if (allowDefaultTemplate && typeof DEFAULT_STANDARD_PRICES !== 'undefined' && Array.isArray(DEFAULT_STANDARD_PRICES?.categories)) {
             return { primaryMonth: null, primaryMaster: DEFAULT_STANDARD_PRICES, source: 'default_template', savedMonths: [] };
@@ -245,7 +257,8 @@ const ReportData = {
             if (m && Array.isArray(m.categories)) masterIndexes.set(k, this.getMasterIndex(m));
         }
         const defaultIndex = typeof DEFAULT_STANDARD_PRICES !== 'undefined' ? this.getMasterIndex(DEFAULT_STANDARD_PRICES) : null;
-        const primaryIndex = catalog.source === 'monthly_master' ? masterIndexes.get(catalog.primaryMonth)
+        const primaryIndex = (catalog.source === 'monthly_master' || catalog.source === 'prior_monthly_master')
+            ? masterIndexes.get(catalog.primaryMonth)
             : catalog.source === 'default_template' ? defaultIndex : null;
         for (const [recordIndex, original] of records.entries()) {
             if (!original || typeof original !== 'object') { addNote('พบรายการมื้ออาหารที่อ่านไม่ได้'); unknownMealAmounts++; continue; }
@@ -384,6 +397,7 @@ const ReportData = {
         const referenceItemDelta = (!referenceIncomplete && referenceItem !== null && !unknownItemAmounts) ? this.multiply(referenceItem - itemTotal, 1) : null;
         const dates = [...recordedDates].sort();
         const budget = typeof BudgetSettings !== 'undefined' ? BudgetSettings.sumForDates(dates, budgets) : dates.length * CONFIG.DAILY_BUDGET_RATE;
+        if (catalog.source === 'prior_monthly_master' && catalog.primaryMonth && rows.length) addNote(`ยังไม่พบราคากลางของเดือนในช่วงรายงาน จึงยกยอดราคากลางจากเดือน ${catalog.primaryMonth} บนเซิร์ฟเวอร์`);
         if (catalog.source === 'default_template' && rows.length) addNote('ยังไม่พบราคากลางที่บันทึกบนเซิร์ฟเวอร์ในช่วงนี้ จึงอ้างอิงชุดราคากลางเริ่มต้นของระบบ');
         if (missingIngredientRef.length) addNote(`มีวัตถุดิบ ${missingIngredientRef.length} รายการที่ยังไม่มีราคากลางหรือหน่วยไม่ตรงราคากลาง ยอดตามราคากลางยังไม่สมบูรณ์`);
         if (rows.some(row => row.metadataProvenance.some(p => p !== 'snapshot'))) addNote('ข้อมูลเก่าบางแถวใช้หน่วยจากรายการอ้างอิง ไม่ใช่หน่วยที่บันทึกไว้ในมื้อ');
@@ -444,6 +458,16 @@ const ReportData = {
             }
         };
         await Promise.all([worker(), worker()]);
+        const hasSavedInRange = Object.values(masters).some(m => m && Array.isArray(m.categories));
+        if (!hasSavedInRange && !missingPrices.length && months.length) {
+            const prev = this.previousMonth(start.slice(0, 7));
+            try {
+                const prevPrices = await API.getStandardPrices(prev.year, prev.month);
+                if (prevPrices?.success && Array.isArray(prevPrices.data?.categories)) {
+                    masters[prev.key] = prevPrices.data;
+                }
+            } catch (_) { /* Keep fallback to default template when optional prior-month lookup is unavailable. */ }
+        }
         const complete = !missing.length && !missingPrices.length;
         const snapshot = this.buildReportSnapshot(records, { start, end, complete }, masters, undefined, { allowDefaultTemplate: !missingPrices.length });
         snapshot.missingMonths = missing.sort();

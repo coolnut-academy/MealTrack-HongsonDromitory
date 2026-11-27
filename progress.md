@@ -32,11 +32,11 @@ T07/T08 ทำ local integration และ runbook แล้ว
 ## 2. สิ่งที่ตรวจจริง (อัปเดตรอบ REQ-007 วันที่ 27 พ.ย. 2026)
 
 - Syntax check 17 ไฟล์ (`js/*.js` + `gas/*.gs`): PASS
-- Node `npm test` (`tests/gas.test.cjs`, `tests/regressions.test.cjs`, `tests/report.test.cjs`, `tests/excel.test.cjs`): **46 PASS, 0 FAIL**
-  - รวม unit tests สำหรับ TC-001–TC-009, fail-closed standard price load, `ingredient_id` priority, multi-month catalog resolution
-  - รวม Excel OOXML integration tests ด้วย ExcelJS + independent ZIP/XML parser และทดสอบสร้างไฟล์ **10,000 แถว** (พร้อม 10,000 รายการใน master ใช้เวลา 2.19 วินาที หลังทำ O(1) index)
-- Real Headless Google Chrome E2E QA (CDP + mock GAS, `productionRequestsSent = 0`, `pageErrors = 0`): **10/10 PASS**
-  - ทดสอบ TC-001–TC-013 บนหน้าเว็บจริง: ปรับราคากลางหมูแดง 180 → 190 ผ่าน `StandardPricesModal`, ตรวจคอลัมน์ `ราคากลางต่อหน่วย (บาท)` / `รวมตามราคากลาง (บาท)` / `รวมบันทึกจริง (บาท)`, ตรวจการกรองหมวดหมู่/ค้นหา/ช่วงวันที่, ตรวจ reload ล้าง stale `localStorage` cache, ตรวจไม่แก้ไขยอดบันทึกจริงย้อนหลัง
+- Node `npm test` (`tests/gas.test.cjs`, `tests/regressions.test.cjs`, `tests/report.test.cjs`, `tests/excel.test.cjs`): **47 PASS, 0 FAIL**
+  - รวม unit tests สำหรับ TC-001–TC-009, fail-closed standard price load, `ingredient_id` priority, multi-month catalog resolution และ prior-month server rollover ข้ามเดือน/ข้ามปี
+  - รวม Excel OOXML integration tests ด้วย ExcelJS + independent ZIP/XML parser (รวมตรวจ per-sheet warning, review category subtotal และสร้างไฟล์ **10,000 แถว** พร้อม 10,000 รายการใน master ใน ~2.5 วินาที)
+- Real Headless Google Chrome E2E QA (CDP + mock GAS, `productionRequestsSent = 0`, `pageErrors = 0`): **12/12 PASS**
+  - ทดสอบ TC-001–TC-013 + Audit fixes บนหน้าเว็บจริง: กดปุ่ม `จัดการราคากลาง` จากแถบแจ้งเตือนใน `#statsModal` แล้ว `#standardPricesModal` ซ้อนด้านบน (`z-50 > z-40`) เปิดตรงเดือนรายงาน ปรับราคากลางหมูแดง 180 → 190 และ live-refresh รายงานทันที, ตรวจ prior-month rollover เดือน ธ.ค. ยกยอดจาก พ.ย. (`190`), ตรวจคอลัมน์ 9 ช่อง, กรอง/ค้นหา/ช่วงวันที่, reload ไม่ใช้ stale cache และไม่แก้ยอดบันทึกจริงย้อนหลัง
   - ทดสอบดาวน์โหลด `.xlsx` จริงใน Chrome (`MealTrack_Ingredients_2026-11.xlsx`, 15,211 bytes) และตรวจ ZIP/XML ตรงกับ Web UI
   - ทดสอบพิมพ์ A4 แนวนอนจริงด้วย Chrome `Page.printToPDF` (`841.92 × 594.96 pt`, 2 หน้า หัวตารางซ้ำ 9 คอลัมน์ไม่ล้นขอบ) และตรวจภาพเรนเดอร์จริงทุกหน้า
   - ทดสอบ Responsive viewports `1440×1000`, `820×1180`, `390×844` พร้อมตรวจภาพหน้าจอจริง (ไม่ล้นแนวนอน)

@@ -171,6 +171,22 @@ test('REQ-007 TC-003/TC-006/TC-008/TC-009/TC-011: ExcelExport writes valid OOXML
     assert.equal(ws.getCell(sauceRow, 7).value, null);
     assert.equal(ws.getCell(sauceRow, 8).value, 150);
 
+    // Audit Fix #4: review category subtotal row exists and category subtotals sum to table recorded total
+    const subtotalRows = [];
+    for (let r = 6 + snapshot.ingredientRows.length + 1; r <= ws.rowCount; r++) {
+        const label = ws.getCell(r, 2).value;
+        if (typeof label === 'string' && label.startsWith('รวม ')) subtotalRows.push({ label, ref: ws.getCell(r, 7).value, rec: ws.getCell(r, 8).value });
+    }
+    const reviewSub = subtotalRows.find(r => r.label === 'รวม รายการรอตรวจสอบหมวด');
+    assert.ok(reviewSub, 'Expected review category subtotal row');
+    assert.equal(reviewSub.ref, null);
+    assert.equal(reviewSub.rec, 150);
+    const catRecSum = subtotalRows.reduce((acc, r) => acc + (r.rec || 0), 0);
+    assert.equal(catRecSum, 76724.5);
+
+    // Audit Fix #3: Sheet 1 Row 3 warns about 2 missing ingredients, while Sheet 4 (Gas) Row 3 has NO missing warning
+    assert.ok(String(ws.getCell('A3').value).includes('ขาด 2 รายการ'));
+
     // Sheet 2 keeps historical meal totals and formula-like text as string
     const mealsSheet = loaded.getWorksheet('รายการมื้ออาหาร');
     assert.equal(typeof mealsSheet.getCell('C6').value, 'string');
@@ -189,6 +205,7 @@ test('REQ-007 TC-003/TC-006/TC-008/TC-009/TC-011: ExcelExport writes valid OOXML
 
     // Sheet 4 gas details
     const gasSheet = loaded.getWorksheet('รายละเอียดค่าแก๊ส');
+    assert.ok(!String(gasSheet.getCell('A3').value).includes('ยังไม่สมบูรณ์'), 'Gas sheet must not show ingredient missing-price warning');
     assert.equal(gasSheet.getCell('F6').value, 650);
     assert.equal(gasSheet.getCell('G6').value, 650);
     assert.equal(gasSheet.getCell('H6').value, 650);
